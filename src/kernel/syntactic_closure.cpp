@@ -14,84 +14,13 @@
    limitations under the License.
 */
 
-#include <algorithm>
 #include <meevax/kernel/boolean.hpp>
 #include <meevax/kernel/identity.hpp>
-#include <meevax/kernel/proper_list.hpp>
-#include <meevax/kernel/symbol.hpp>
 #include <meevax/kernel/syntactic_closure.hpp>
 #include <meevax/kernel/syntactic_environment.hpp>
 
 namespace meevax::inline kernel
 {
-  syntactic_closure::alpha::alpha(let const& syntactic_environment, let const& free_names, alpha * outer)
-    : syntactic_environment { syntactic_environment }
-    , free_names            { free_names }
-    , outer                 { outer }
-  {}
-
-  auto syntactic_closure::alpha::convert(let const& form) -> object
-  {
-    assert(form.is_also<identifier>() or form.is<macro>() or form.is<null>());
-
-    if (form.is<symbol>())
-    {
-      if (memq(form, free_names) != f)
-      {
-        return outer ? outer->convert(form) : form;
-      }
-      else if (let const& renaming = assq(form, dictionary); renaming != f)
-      {
-        return cdr(renaming);
-      }
-      else
-      {
-        return outer ? make_syntactic_closure(form, -1) : form;
-      }
-    }
-    else
-    {
-      return form;
-    }
-  }
-
-  auto syntactic_closure::alpha::convert_formals(let const& formals, let const& bound_variables) -> object
-  {
-    auto convert = [&](let const& form)
-    {
-      assert(form.is_also<identifier>() or form.is<macro>() or form.is<null>());
-
-      if (form.is<symbol>() and std::ranges::any_of(bound_variables | as_proper_list, [&](let const& formals)
-                                                    {
-                                                      return memq(form, formals) != f; // TODO variadic arguments
-                                                    }))
-      {
-        return make_syntactic_closure(form, length(bound_variables));
-      }
-      else
-      {
-        return form;
-      }
-    };
-
-    if (formals.is<pair>())
-    {
-      return cons(convert(car(formals)),
-                  convert_formals(cdr(formals), bound_variables));
-    }
-    else
-    {
-      return convert(formals);
-    }
-  }
-
-  auto syntactic_closure::alpha::make_syntactic_closure(let const& form, int level) -> object const&
-  {
-    assert(form.is<symbol>());
-
-    return cdar(dictionary = alist_cons(form, make<syntactic_closure>(syntactic_environment, unit, form, level), dictionary));
-  }
-
   syntactic_closure::syntactic_closure(let const& syntactic_environment,
                                        let const& free_names,
                                        let const& form,
@@ -104,7 +33,7 @@ namespace meevax::inline kernel
     assert(syntactic_environment.is<struct syntactic_environment>());
   }
 
-  auto syntactic_closure::expand(let const& bound_variables, alpha & outer) -> object
+  auto syntactic_closure::expand(let const& bound_variables, renamer & outer) -> object
   {
     if (eq(syntactic_environment.as<struct syntactic_environment>().first, bound_variables))
     {
@@ -112,7 +41,7 @@ namespace meevax::inline kernel
     }
     else
     {
-      auto inner = alpha(syntactic_environment, free_names, &outer);
+      auto inner = renamer(syntactic_environment, free_names, &outer);
 
       return syntactic_environment.as<struct syntactic_environment>().expand(form, bound_variables, inner);
     }

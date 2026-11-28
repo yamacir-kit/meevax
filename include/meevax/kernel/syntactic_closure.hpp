@@ -18,29 +18,12 @@
 #define INCLUDED_MEEVAX_KERNEL_SYNTACTIC_CLOSURE_HPP
 
 #include <meevax/kernel/identifier.hpp>
-#include <meevax/kernel/pair.hpp>
+#include <meevax/kernel/renamer.hpp>
 
 namespace meevax::inline kernel
 {
   struct syntactic_closure : public identifier
   {
-    struct alpha
-    {
-      let syntactic_environment, free_names;
-
-      alpha * outer;
-
-      let dictionary;
-
-      explicit alpha(let const& syntactic_environment, let const& free_names, alpha * outer = nullptr);
-
-      auto convert(let const& form) -> object;
-
-      auto convert_formals(let const& formals, let const& bound_variables) -> object;
-
-      auto make_syntactic_closure(let const& form, int) -> object const&;
-    };
-
     let syntactic_environment, free_names, form;
 
     int de_bruijn_level;
@@ -50,7 +33,7 @@ namespace meevax::inline kernel
                                let const& form,
                                int = 0);
 
-    auto expand(let const& bound_variables, alpha & outer) -> object;
+    auto expand(let const& bound_variables, renamer & outer) -> object;
 
     auto identify(let const& bound_variables) -> object;
   };

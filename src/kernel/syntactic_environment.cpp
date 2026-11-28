@@ -330,28 +330,28 @@ namespace meevax::inline kernel
   auto syntactic_environment::expand(object const& form,
                                      object const& bound_variables) const -> object
   {
-    auto alpha = syntactic_closure::alpha(make<syntactic_environment>(bound_variables, second), unit);
+    auto outermost_renamer = renamer(make<syntactic_environment>(bound_variables, second));
 
-    return expand(form, bound_variables, alpha);
+    return expand(form, bound_variables, outermost_renamer);
   }
 
   auto syntactic_environment::expand(object const& form,
                                      object const& bound_variables,
-                                     syntactic_closure::alpha & alpha) const -> object
+                                     renamer & rename) const -> object
   {
     auto operands = y([&](auto recur, object const& form) -> object
     {
       if (form.is<pair>())
       {
-        return cons(expand(car(form), bound_variables, alpha), recur(recur, cdr(form)));
+        return cons(expand(car(form), bound_variables, rename), recur(recur, cdr(form)));
       }
       else
       {
-        return expand(form, bound_variables, alpha);
+        return expand(form, bound_variables, rename);
       }
     });
 
-    auto body = y([this](auto recur, object const& form, object const& bound_variables, auto & alpha)
+    auto body = y([this](auto recur, object const& form, object const& bound_variables, auto & rename)
     {
       auto sweep = y([&](auto sweep,
                          let const& sequence,
@@ -369,7 +369,7 @@ namespace meevax::inline kernel
           if (car(sequence).is<syntactic_closure>() and identify(car(sequence), car(current_environment)) == f)
           {
             return sweep(sweep,
-                         cons(car(sequence).as<syntactic_closure>().expand(car(current_environment), alpha),
+                         cons(car(sequence).as<syntactic_closure>().expand(car(current_environment), rename),
                               cdr(sequence)),
                          current_environment,
                          formals,
@@ -377,7 +377,7 @@ namespace meevax::inline kernel
           }
           else if (car(sequence).is<pair>() and caar(sequence).is_also<identifier>())
           {
-            if (let const& identity = identify(alpha.convert(caar(sequence)), bound_variables); identity.is_also<absolute>())
+            if (let const& identity = identify(rename(caar(sequence)), bound_variables); identity.is_also<absolute>())
             {
               if (let const& value = cdr(identity); value.is<transformer>())
               {
@@ -499,15 +499,15 @@ namespace meevax::inline kernel
                                      sequence),
                                 make_list(length(formals), unit))),
                       bound_variables,
-                      alpha);
+                      rename);
       }
       else if (sequence.template is<pair>())
       {
-        return cons(expand(car(sequence), bound_variables, alpha), recur(recur, cdr(sequence), bound_variables, alpha));
+        return cons(expand(car(sequence), bound_variables, rename), recur(recur, cdr(sequence), bound_variables, rename));
       }
       else
       {
-        return expand(sequence, bound_variables, alpha);
+        return expand(sequence, bound_variables, rename);
       }
     });
 
@@ -515,22 +515,22 @@ namespace meevax::inline kernel
     {
       if (form.is<syntactic_closure>() and identify(form, bound_variables) == f)
       {
-        return form.as<syntactic_closure>().expand(bound_variables, alpha);
+        return form.as<syntactic_closure>().expand(bound_variables, rename);
       }
       else
       {
-        return form.is_also<identifier>() ? alpha.convert(form) : form;
+        return form.is_also<identifier>() ? rename(form) : form;
       }
     }
     else if (car(form).is_also<identifier>())
     {
-      if (let const& identity = identify(alpha.convert(car(form)), bound_variables); identity.is_also<absolute>())
+      if (let const& identity = identify(rename(car(form)), bound_variables); identity.is_also<absolute>())
       {
         if (let const& value = cdr(identity); value.is<transformer>())
         {
           return expand(value.as<transformer>().transform(form, make<syntactic_environment>(bound_variables, second)),
                         bound_variables,
-                        alpha);
+                        rename);
         }
         else if (value.is<syntax>())
         {
@@ -542,15 +542,15 @@ namespace meevax::inline kernel
 
           case syntax::lambda:
             {
-              auto scoped_alpha = alpha;
+              auto local_rename = rename;
 
-              let const& formals = scoped_alpha.convert_formals(cadr(form), bound_variables);
+              let const& formals = local_rename(cadr(form), bound_variables);
 
-              return cons(alpha.convert(car(form)) /* lambda */,
+              return cons(rename(car(form)) /* lambda */,
                           cons(formals,
                                body(cddr(form),
                                     cons(formals, bound_variables),
-                                    scoped_alpha)));
+                                    local_rename)));
             }
 
           case syntax::conditional:
@@ -559,28 +559,28 @@ namespace meevax::inline kernel
           case syntax::call_with_values:
           case syntax::current:
           case syntax::install:
-            return cons(alpha.convert(car(form)), operands(cdr(form)));
+            return cons(rename(car(form)), operands(cdr(form)));
 
           case syntax::include:
-            return expand(cons(default_rename("begin"), include(cadr(form))), bound_variables, alpha);
+            return expand(cons(default_rename("begin"), include(cadr(form))), bound_variables, rename);
 
           case syntax::include_case_insensitive:
-            return expand(cons(default_rename("begin"), include<case_insensitive>(cadr(form))), bound_variables, alpha);
+            return expand(cons(default_rename("begin"), include<case_insensitive>(cadr(form))), bound_variables, rename);
 
           case syntax::conditional_expand:
-            return expand(cons(default_rename("begin"), conditional_expand(cdr(form))), bound_variables, alpha);
+            return expand(cons(default_rename("begin"), conditional_expand(cdr(form))), bound_variables, rename);
 
           case syntax::letrec:
             {
-              let const extended_bound_variables = cons(alpha.convert_formals(map(car, cadr(form)), bound_variables), bound_variables);
+              let const extended_bound_variables = cons(rename(map(car, cadr(form)), bound_variables), bound_variables);
 
               return cons(car(form),
                           map([&](let const& binding)
                               {
-                                return list(car(binding), expand(cadr(binding), extended_bound_variables, alpha));
+                                return list(car(binding), expand(cadr(binding), extended_bound_variables, rename));
                               },
                               cadr(form)),
-                          body(cddr(form), extended_bound_variables, alpha));
+                          body(cddr(form), extended_bound_variables, rename));
             }
 
           case syntax::sequence:
@@ -588,11 +588,11 @@ namespace meevax::inline kernel
                      {
                        if (form.is<pair>())
                        {
-                         return cons(expand(car(form), bound_variables, alpha), recur(recur, cdr(form)));
+                         return cons(expand(car(form), bound_variables, rename), recur(recur, cdr(form)));
                        }
                        else
                        {
-                         return expand(form, bound_variables, alpha);
+                         return expand(form, bound_variables, rename);
                        }
                      })(form);
 
@@ -613,7 +613,7 @@ namespace meevax::inline kernel
                                       formals,
                                       cddr(form) /* body */)),
                             bound_variables,
-                            alpha);
+                            rename);
             }
 
           case syntax::letrec_syntax:
@@ -635,31 +635,31 @@ namespace meevax::inline kernel
                                       formals,
                                       cddr(form) /* body */)),
                             bound_variables,
-                            alpha);
+                            rename);
             }
 
           case syntax::define:
             {
               if (cadr(form).is<pair>()) // (define (<variable> . <formals>) <body>)
               {
-                return list(alpha.convert(car(form)),
+                return list(rename(car(form)),
                             caadr(form) /* variable */,
                             expand(cons(default_rename("lambda"),
                                         cdadr(form) /* formals */,
                                         cddr(form) /* body */),
                                    bound_variables,
-                                   alpha));
+                                   rename));
               }
               else // (define <variable> <expression>)
               {
-                return cons(alpha.convert(car(form)),
+                return cons(rename(car(form)),
                             cadr(form),
-                            cddr(form) ? list(expand(caddr(form), bound_variables, alpha)) : unit);
+                            cddr(form) ? list(expand(caddr(form), bound_variables, rename)) : unit);
               }
             }
 
           case syntax::define_syntax:
-            return list(alpha.convert(car(form)), cadr(form), expand(caddr(form), bound_variables, alpha));
+            return list(rename(car(form)), cadr(form), expand(caddr(form), bound_variables, rename));
 
           default:
             assert(false);
@@ -669,7 +669,7 @@ namespace meevax::inline kernel
       }
     }
 
-    return cons(expand(car(form), bound_variables, alpha), operands(cdr(form)));
+    return cons(expand(car(form), bound_variables, rename), operands(cdr(form)));
   }
 
   auto syntactic_environment::generate(object const& form,

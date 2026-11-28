@@ -35,7 +35,7 @@ namespace meevax::inline kernel
 
     auto expand(object const& form, object const& bound_variables) const -> object;
 
-    auto expand(object const& form, object const& bound_variables, syntactic_closure::alpha &) const -> object;
+    auto expand(object const& form, object const& bound_variables, renamer &) const -> object;
 
     auto generate(object const& form, object const& bound_variables) -> object;
 
