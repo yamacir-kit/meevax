@@ -1075,11 +1075,7 @@ namespace meevax::inline kernel
 
   auto core_syntactic_environment() -> object const&
   {
-    #define BIND(NAME, SYNTAX) \
-    make<absolute>(make_symbol(NAME), \
-                   make<syntax>(NAME, \
-                                syntax::SYNTAX, \
-                                generator::SYNTAX))
+    #define BIND(NAME, SYNTAX) make<absolute>(make_symbol(NAME), make<syntax>(NAME, syntax::SYNTAX))
 
     let static const core_syntactic_environment = make<syntactic_environment>(
       unit,

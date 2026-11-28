@@ -51,15 +51,9 @@ namespace meevax::inline kernel
       install,
     } kind;
 
-    auto (*generate)(syntactic_environment & generator,
-                     object const& form,
-                     object const& bound_variables,
-                     object const& continuation) -> object;
-
-    explicit syntax(auto const& name, auto kind, auto generate)
+    explicit syntax(auto const& name, auto kind)
       : name { name }
       , kind { kind }
-      , generate { generate }
     {}
   };
 
