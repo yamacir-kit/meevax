@@ -27,19 +27,9 @@ namespace meevax::inline kernel
   {
     using pair::pair;
 
-    using syntactic_continuation = object;
-
-    using administrative_beta_reducer = std::function<auto (object const&) -> object>;
-
     auto compile(object const& form) -> object;
 
     auto convert(object const& form, object const& bound_variables) const -> object;
-
-    auto T_c(object const& form, object const& bound_variables, syntactic_continuation const&) const -> object;
-
-    auto T_k(object const& form, object const& bound_variables, administrative_beta_reducer const&) const -> object;
-
-    auto M(object const& form, object const& bound_variables) const -> object;
 
     auto define(object const&, object const& = undefined) -> object;
 
@@ -47,12 +37,9 @@ namespace meevax::inline kernel
 
     auto expand(object const& form, object const& bound_variables, syntactic_closure::alpha &) const -> object;
 
-    auto generate(object const& form,
-                  object const& bound_variables) -> object;
+    auto generate(object const& form, object const& bound_variables) -> object;
 
-    auto generate(object const& form,
-                  object const& bound_variables,
-                  object const& continuation) -> object;
+    auto generate(object const& form, object const& bound_variables, object const& continuation) -> object;
 
     auto identify(object const& variable, object const& bound_variables) const -> object;
 

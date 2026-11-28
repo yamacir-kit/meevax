@@ -46,286 +46,277 @@ namespace meevax::inline kernel
 
   auto syntactic_environment::convert(object const& form, object const& bound_variables) const -> object
   {
-    // Matt Might's one-pass CPS transformation: https://matt.might.net/articles/cps-conversion/
-    return T_c(form, bound_variables, make<continuation>());
-  }
+    struct // Matt Might's one-pass CPS transformation: https://matt.might.net/articles/cps-conversion/
+    {
+      syntactic_environment const& lexical;
 
-  auto syntactic_environment::T_c(object const& form, object const& bound_variables, syntactic_continuation const& c) const -> object
-  {
-    if (not form.is<pair>())
-    {
-      return list(c, M(form, bound_variables));
-    }
-    else if (car(form).is_also<identifier>())
-    {
-      if (let const& identity = identify(car(form), bound_variables); identity.is_also<absolute>() and cdr(identity).is<syntax>())
+      auto T_c(object const& form, object const& bound_variables, object const& c) const -> object
       {
-        switch (cdr(identity).as<syntax>().kind)
+        if (not form.is<pair>())
         {
-        case syntax::quote:
-        case syntax::quote_syntax:
-        case syntax::current:
-          return list(c, form);
-
-        case syntax::lambda:
           return list(c, M(form, bound_variables));
-
-        case syntax::conditional:
-          if (c.is<pair>())
-          {
-            let const k = make<symbol>("$k");
-
-            return list(list(default_rename("lambda"),
-                             list(k),
-                             T_c(form, bound_variables, k)),
-                        c);
-          }
-          else
-          {
-            return T_k(cadr(form), bound_variables, [&](let const& a)
-            {
-              return list(default_rename("if"),
-                          a,
-                          T_c(caddr(form),                              bound_variables, c),
-                          T_c(cdddr(form) ? cadddr(form) : unspecified, bound_variables, c));
-            });
-          }
-
-        case syntax::set:
-        case syntax::define:
-        case syntax::install:
-          return T_k(form, bound_variables, [&](let const& a)
-          {
-            return list(c, a);
-          });
-
-        case syntax::letrec:
-          {
-            let const formals1 = map(car, cadr(form));
-
-            let const formals2 = map([](let const&) { return make<symbol>("$temporary"); }, cadr(form));
-
-            let body = cddr(form);
-
-            for (let xs = reverse(formals1), ys = reverse(formals2); xs; xs = cdr(xs), ys = cdr(ys))
-            {
-              body = cons(list(default_rename("set!"), car(xs), car(ys)), body);
-            }
-
-            return T_c(cons(list(default_rename("lambda"),
-                                 formals1,
-                                 cons(cons(default_rename("lambda"),
-                                           formals2,
-                                           body),
-                                      map(cadr, cadr(form)))),
-                            make_list(length(formals1), unspecified)),
-                       bound_variables,
-                       c);
-          }
-
-        case syntax::sequence:
-          if (cdr(form).is<null>())
-          {
-            return list(c, unspecified);
-          }
-          else if (cddr(form).is<null>())
-          {
-            return T_c(cadr(form), bound_variables, c);
-          }
-          else
-          {
-            return T_c(cadr(form),
-                       bound_variables,
-                       list(default_rename("lambda"),
-                            make<symbol>("$xs"),
-                            T_c(cons(car(form), cddr(form)), bound_variables, c)));
-          }
-
-        case syntax::define_syntax:
-          return list(default_rename("begin"), form, list(c, unspecified));
-
-        case syntax::call_with_current_continuation:
-          if (c.is<pair>())
-          {
-            let const k = make<symbol>("$k");
-
-            return list(list(default_rename("lambda"),
-                             list(k),
-                             T_c(form, bound_variables, k)),
-                        c);
-          }
-          else
-          {
-            return T_k(cadr(form), bound_variables, [&](let const& f)
-                       {
-                         let const xs = make<symbol>("$xs");
-
-                         return list(f,
-                                     c,
-                                     list(default_rename("lambda"),
-                                          cons(make<symbol>("$_"), xs),
-                                          cons(c, xs)));
-                       });
-          }
-
-        case syntax::call_with_values:
-          return T_k(cadr(form), bound_variables, [&](let const& producer)
-          {
-            return T_k(caddr(form), bound_variables, [&](let const& consumer)
-            {
-              let const xs = make<symbol>("$xs");
-
-              return list(producer,
-                          list(default_rename("lambda"),
-                               xs,
-                               cons(consumer, c, xs)));
-            });
-          });
-
-        default:
-          assert(false);
-          std::terminate();
         }
-      }
-    }
-
-    return T_k(car(form), bound_variables, [&](let const& f)
-    {
-      return y([&](auto recur, object const& form, administrative_beta_reducer const& k) -> object
-               {
-                 if (form.is<pair>())
-                 {
-                   return T_k(car(form), bound_variables, [&](let const& x)
-                              {
-                                return recur(recur, cdr(form), [&](let const& xs)
-                                             {
-                                               return k(cons(x, xs));
-                                             });
-                              });
-                 }
-                 else if (form.is<null>())
-                 {
-                   return k(unit);
-                 }
-                 else
-                 {
-                   return T_k(form, bound_variables, k);
-                 }
-               })(cdr(form), [&](let const& xs)
-                  {
-                    return cons(f, c, xs);
-                  });
-    });
-  }
-
-  auto syntactic_environment::T_k(object const& form, object const& bound_variables, administrative_beta_reducer const& k) const -> object
-  {
-    if (not form.is<pair>())
-    {
-      return k(M(form, bound_variables));
-    }
-    else if (car(form).is_also<identifier>())
-    {
-      if (let const& identity = identify(car(form), bound_variables); identity.is_also<absolute>() and cdr(identity).is<syntax>())
-      {
-        switch (cdr(identity).as<syntax>().kind)
+        else if (car(form).is_also<identifier>())
         {
-        case syntax::quote:
-        case syntax::quote_syntax:
-        case syntax::current:
-          return k(form);
-
-        case syntax::lambda:
-          return k(M(form, bound_variables));
-
-        case syntax::conditional:
+          if (let const& identity = lexical.identify(car(form), bound_variables); identity.is_also<absolute>() and cdr(identity).is<syntax>())
           {
-            let const x = make<symbol>("$x");
-            return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
+            switch (cdr(identity).as<syntax>().kind)
+            {
+            case syntax::quote:
+            case syntax::quote_syntax:
+            case syntax::current:
+              return list(c, form);
+
+            case syntax::lambda:
+              return list(c, M(form, bound_variables));
+
+            case syntax::conditional:
+              if (c.is<pair>())
+              {
+                let const k = make<symbol>("$k");
+
+                return list(list(default_rename("lambda"),
+                                 list(k),
+                                 T_c(form, bound_variables, k)),
+                            c);
+              }
+              else
+              {
+                return T_k(cadr(form), bound_variables, [&](let const& a)
+                {
+                  return list(default_rename("if"),
+                              a,
+                              T_c(caddr(form),                              bound_variables, c),
+                              T_c(cdddr(form) ? cadddr(form) : unspecified, bound_variables, c));
+                });
+              }
+
+            case syntax::set:
+            case syntax::define:
+            case syntax::install:
+              return T_k(form, bound_variables, [&](let const& a)
+              {
+                return list(c, a);
+              });
+
+            case syntax::letrec:
+              {
+                let const formals1 = map(car, cadr(form));
+
+                let const formals2 = map([](let const&) { return make<symbol>("$temporary"); }, cadr(form));
+
+                let body = cddr(form);
+
+                for (let xs = reverse(formals1), ys = reverse(formals2); xs; xs = cdr(xs), ys = cdr(ys))
+                {
+                  body = cons(list(default_rename("set!"), car(xs), car(ys)), body);
+                }
+
+                return T_c(cons(list(default_rename("lambda"),
+                                     formals1,
+                                     cons(cons(default_rename("lambda"),
+                                               formals2,
+                                               body),
+                                          map(cadr, cadr(form)))),
+                                make_list(length(formals1), unspecified)),
+                           bound_variables,
+                           c);
+              }
+
+            case syntax::sequence:
+              if (cdr(form).is<null>())
+              {
+                return list(c, unspecified);
+              }
+              else if (cddr(form).is<null>())
+              {
+                return T_c(cadr(form), bound_variables, c);
+              }
+              else
+              {
+                return T_c(cadr(form),
+                           bound_variables,
+                           list(default_rename("lambda"),
+                                make<symbol>("$xs"),
+                                T_c(cons(car(form), cddr(form)), bound_variables, c)));
+              }
+
+            case syntax::define_syntax:
+              return list(default_rename("begin"), form, list(c, unspecified));
+
+            case syntax::call_with_current_continuation:
+              if (c.is<pair>())
+              {
+                let const k = make<symbol>("$k");
+
+                return list(list(default_rename("lambda"),
+                                 list(k),
+                                 T_c(form, bound_variables, k)),
+                            c);
+              }
+              else
+              {
+                return T_k(cadr(form), bound_variables, [&](let const& f)
+                           {
+                             let const xs = make<symbol>("$xs");
+
+                             return list(f,
+                                         c,
+                                         list(default_rename("lambda"),
+                                              cons(make<symbol>("$_"), xs),
+                                              cons(c, xs)));
+                           });
+              }
+
+            case syntax::call_with_values:
+              return T_k(cadr(form), bound_variables, [&](let const& producer)
+              {
+                return T_k(caddr(form), bound_variables, [&](let const& consumer)
+                {
+                  let const xs = make<symbol>("$xs");
+
+                  return list(producer,
+                              list(default_rename("lambda"),
+                                   xs,
+                                   cons(consumer, c, xs)));
+                });
+              });
+
+            default:
+              assert(false);
+              std::terminate();
+            }
           }
+        }
 
-        case syntax::set:
-        case syntax::install:
-          return T_k(cddr(form) ? caddr(form) : unspecified, bound_variables, [&](let const& a)
+        return T_k(car(form), bound_variables, [&](let const& f)
+        {
+          return T_star_k(cdr(form), bound_variables, [&](let const& xs)
           {
-            return list(default_rename("begin"),
-                        list(car(form),
-                             M(cadr(form), bound_variables),
-                             a),
-                        k(unspecified));
+            return cons(f, c, xs);
           });
+        });
+      }
 
-        case syntax::letrec:
+      auto T_k(object const& form, object const& bound_variables, std::function<auto (object const&) -> object> const& k) const -> object
+      {
+        if (not form.is<pair>())
+        {
+          return k(M(form, bound_variables));
+        }
+        else if (car(form).is_also<identifier>())
+        {
+          if (let const& identity = lexical.identify(car(form), bound_variables); identity.is_also<absolute>() and cdr(identity).is<syntax>())
           {
-            let const x = make<symbol>("$x");
-            return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
-          }
+            switch (cdr(identity).as<syntax>().kind)
+            {
+            case syntax::quote:
+            case syntax::quote_syntax:
+            case syntax::current:
+              return k(form);
 
-        case syntax::sequence:
-          if (cdr(form).is<null>())
+            case syntax::lambda:
+              return k(M(form, bound_variables));
+
+            case syntax::conditional:
+            case syntax::letrec:
+            case syntax::call_with_current_continuation:
+            case syntax::call_with_values:
+              {
+                let const x = make<symbol>("$x");
+                return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
+              }
+
+            case syntax::set:
+            case syntax::install:
+              return T_k(cddr(form) ? caddr(form) : unspecified, bound_variables, [&](let const& a)
+              {
+                return list(default_rename("begin"),
+                            list(car(form),
+                                 M(cadr(form), bound_variables),
+                                 a),
+                            k(unspecified));
+              });
+
+            case syntax::sequence:
+              if (cdr(form).is<null>())
+              {
+                return k(unspecified);
+              }
+              else if (cddr(form).is<null>())
+              {
+                return T_k(cadr(form), bound_variables, k);
+              }
+              else
+              {
+                return T_c(cadr(form),
+                           bound_variables,
+                           list(default_rename("lambda"),
+                                make<symbol>("$xs"),
+                                T_k(cons(car(form), cddr(form)), bound_variables, k)));
+              }
+
+            case syntax::define:
+              assert(bound_variables.is<null>());
+              return T_k(cons(default_rename("set!"), cdr(form)), bound_variables, k);
+
+            case syntax::define_syntax:
+              return list(default_rename("begin"), form, k(unspecified));
+
+            default:
+              assert(false);
+              std::terminate();
+            }
+          }
+        }
+
+        let const x = make<symbol>("$x");
+
+        return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
+      }
+
+      auto T_star_k(object const& form, object const& bound_variables, std::function<auto (object const&) -> object> const& k) const -> object
+      {
+        if (form.is<pair>())
+        {
+          return T_k(car(form), bound_variables, [&](let const& x)
           {
-            return k(unspecified);
-          }
-          else if (cddr(form).is<null>())
-          {
-            return T_k(cadr(form), bound_variables, k);
-          }
-          else
-          {
-            return T_c(cadr(form),
-                       bound_variables,
-                       list(default_rename("lambda"),
-                            make<symbol>("$xs"),
-                            T_k(cons(car(form), cddr(form)), bound_variables, k)));
-          }
-
-        case syntax::define:
-          assert(bound_variables.is<null>());
-          return T_k(cons(default_rename("set!"), cdr(form)), bound_variables, k);
-
-        case syntax::define_syntax:
-          return list(default_rename("begin"), form, k(unspecified));
-
-        case syntax::call_with_current_continuation:
-          {
-            let const x = make<symbol>("$x");
-            return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
-          }
-
-        case syntax::call_with_values:
-          {
-            let const x = make<symbol>("$x");
-            return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
-          }
-
-        default:
-          assert(false);
-          std::terminate();
+            return T_star_k(cdr(form), bound_variables, [&](let const& xs)
+            {
+              return k(cons(x, xs));
+            });
+          });
+        }
+        else if (form.is<null>())
+        {
+          return k(unit);
+        }
+        else
+        {
+          return T_k(form, bound_variables, k);
         }
       }
-    }
 
-    let const x = make<symbol>("$x");
+      auto M(object const& form, object const& bound_variables) const -> object
+      {
+        if (form.is<pair>())
+        {
+          let const k = make<symbol>("$k");
 
-    return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
-  }
+          return list(default_rename("lambda"),
+                      cons(k, cadr(form)),
+                      T_c(cons(default_rename("begin"), cddr(form)),
+                          cons(cadr(form), bound_variables),
+                          k));
+        }
+        else
+        {
+          return form;
+        }
+      }
+    } const converter { *this };
 
-  auto syntactic_environment::M(object const& form, object const& bound_variables) const -> object
-  {
-    if (form.is<pair>())
-    {
-      let const k = make<symbol>("$k");
-
-      return list(default_rename("lambda"),
-                  cons(k, cadr(form)),
-                  T_c(cons(default_rename("begin"), cddr(form)),
-                      cons(cadr(form), bound_variables),
-                      k));
-    }
-    else
-    {
-      return form;
-    }
+    return converter.T_c(form, bound_variables, make<continuation>());
   }
 
   auto syntactic_environment::define(object const& variable, object const& value) -> object
