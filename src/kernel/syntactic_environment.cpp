@@ -330,8 +330,8 @@ namespace meevax::inline kernel
   auto syntactic_environment::expand(object const& form,
                                      object const& bound_variables) const -> object
   {
-    auto enclosure = syntactic_closure(make<syntactic_environment>(bound_variables, second), unit, form);
-    auto alpha = syntactic_closure::alpha(&enclosure, nullptr);
+    auto alpha = syntactic_closure::alpha(make<syntactic_environment>(bound_variables, second), unit);
+
     return expand(form, bound_variables, alpha);
   }
 

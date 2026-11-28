@@ -24,12 +24,11 @@
 
 namespace meevax::inline kernel
 {
-  syntactic_closure::alpha::alpha(syntactic_closure const* enclosure, alpha * outer)
-    : enclosure   { enclosure }
-    , outer       { outer }
-  {
-    assert(enclosure);
-  }
+  syntactic_closure::alpha::alpha(let const& syntactic_environment, let const& free_names, alpha * outer)
+    : syntactic_environment { syntactic_environment }
+    , free_names            { free_names }
+    , outer                 { outer }
+  {}
 
   auto syntactic_closure::alpha::convert(let const& form) -> object
   {
@@ -37,7 +36,7 @@ namespace meevax::inline kernel
 
     if (form.is<symbol>())
     {
-      if (memq(form, enclosure->free_names) != f)
+      if (memq(form, free_names) != f)
       {
         return outer ? outer->convert(form) : form;
       }
@@ -90,7 +89,7 @@ namespace meevax::inline kernel
   {
     assert(form.is<symbol>());
 
-    return cdar(dictionary = alist_cons(form, make<syntactic_closure>(enclosure->syntactic_environment, unit, form, level), dictionary));
+    return cdar(dictionary = alist_cons(form, make<syntactic_closure>(syntactic_environment, unit, form, level), dictionary));
   }
 
   syntactic_closure::syntactic_closure(let const& syntactic_environment,
@@ -113,7 +112,7 @@ namespace meevax::inline kernel
     }
     else
     {
-      auto inner = alpha(this, &outer);
+      auto inner = alpha(syntactic_environment, free_names, &outer);
 
       return syntactic_environment.as<struct syntactic_environment>().expand(form, bound_variables, inner);
     }

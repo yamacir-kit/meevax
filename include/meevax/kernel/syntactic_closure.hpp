@@ -26,13 +26,13 @@ namespace meevax::inline kernel
   {
     struct alpha
     {
-      syntactic_closure const* enclosure;
+      let syntactic_environment, free_names;
 
       alpha * outer;
 
       let dictionary;
 
-      explicit alpha(syntactic_closure const* enclosure, alpha * outer);
+      explicit alpha(let const& syntactic_environment, let const& free_names, alpha * outer = nullptr);
 
       auto convert(let const& form) -> object;
 
