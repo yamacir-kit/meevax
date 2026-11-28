@@ -20,7 +20,6 @@
 #include <meevax/kernel/continuation.hpp>
 #include <meevax/kernel/control.hpp>
 #include <meevax/kernel/environment.hpp>
-#include <meevax/kernel/generator.hpp>
 #include <meevax/kernel/identity.hpp>
 #include <meevax/kernel/include.hpp>
 #include <meevax/kernel/proper_list.hpp>
