@@ -52,33 +52,6 @@ namespace meevax::inline kernel
 
   auto syntactic_environment::T_c(object const& form, object const& bound_variables, syntactic_continuation const& c) const -> object
   {
-    auto T_star_k = [&](auto&&... xs)
-    {
-      auto recur = [&](auto recur, object const& form, administrative_beta_reducer const& k) -> object
-      {
-        if (form.is<pair>())
-        {
-          return T_k(car(form), bound_variables, [&](let const& x)
-          {
-            return recur(recur, cdr(form), [&](let const& xs)
-            {
-              return k(cons(x, xs));
-            });
-          });
-        }
-        else if (form.is<null>())
-        {
-          return k(unit);
-        }
-        else
-        {
-          return T_k(form, bound_variables, k);
-        }
-      };
-
-      return recur(recur, std::forward<decltype(xs)>(xs)...);
-    };
-
     if (not form.is<pair>())
     {
       return list(c, M(form, bound_variables));
@@ -218,10 +191,30 @@ namespace meevax::inline kernel
 
     return T_k(car(form), bound_variables, [&](let const& f)
     {
-      return T_star_k(cdr(form), [&](let const& xs)
-      {
-        return cons(f, c, xs);
-      });
+      return y([&](auto recur, object const& form, administrative_beta_reducer const& k) -> object
+               {
+                 if (form.is<pair>())
+                 {
+                   return T_k(car(form), bound_variables, [&](let const& x)
+                              {
+                                return recur(recur, cdr(form), [&](let const& xs)
+                                             {
+                                               return k(cons(x, xs));
+                                             });
+                              });
+                 }
+                 else if (form.is<null>())
+                 {
+                   return k(unit);
+                 }
+                 else
+                 {
+                   return T_k(form, bound_variables, k);
+                 }
+               })(cdr(form), [&](let const& xs)
+                  {
+                    return cons(f, c, xs);
+                  });
     });
   }
 
@@ -433,23 +426,6 @@ namespace meevax::inline kernel
       return recur(recur, std::forward<decltype(xs)>(xs)...);
     };
 
-    auto expand_begin = [&](auto&&... xs)
-    {
-      auto recur = [&](auto recur, object const& form) -> object
-      {
-        if (form.is<pair>())
-        {
-          return cons(expand(car(form), bound_variables, alpha), recur(recur, cdr(form)));
-        }
-        else
-        {
-          return expand(form, bound_variables, alpha);
-        }
-      };
-
-      return recur(recur, std::forward<decltype(xs)>(xs)...);
-    };
-
     if (not form.is<pair>())
     {
       if (form.is<syntactic_closure>() and identify(form, bound_variables) == f)
@@ -494,6 +470,10 @@ namespace meevax::inline kernel
 
           case syntax::conditional:
           case syntax::set:
+          case syntax::call_with_current_continuation:
+          case syntax::call_with_values:
+          case syntax::current:
+          case syntax::install:
             return cons(alpha.convert(car(form)), expand_operands(cdr(form)));
 
           case syntax::include:
@@ -515,13 +495,21 @@ namespace meevax::inline kernel
                                 return list(car(binding), expand(cadr(binding), extended_bound_variables, alpha));
                               },
                               cadr(form)),
-                          expand_body(cddr(form),
-                                      extended_bound_variables,
-                                      alpha));
+                          expand_body(cddr(form), extended_bound_variables, alpha));
             }
 
           case syntax::sequence:
-            return expand_begin(form);
+            return y([&](auto recur, object const& form) -> object
+                     {
+                       if (form.is<pair>())
+                       {
+                         return cons(expand(car(form), bound_variables, alpha), recur(recur, cdr(form)));
+                       }
+                       else
+                       {
+                         return expand(form, bound_variables, alpha);
+                       }
+                     })(form);
 
           case syntax::let_syntax:
             {
@@ -587,12 +575,6 @@ namespace meevax::inline kernel
 
           case syntax::define_syntax:
             return list(alpha.convert(car(form)), cadr(form), expand(caddr(form), bound_variables, alpha));
-
-          case syntax::call_with_current_continuation:
-          case syntax::call_with_values:
-          case syntax::current:
-          case syntax::install:
-            return cons(alpha.convert(car(form)), expand_operands(cdr(form)));
 
           default:
             assert(false);
