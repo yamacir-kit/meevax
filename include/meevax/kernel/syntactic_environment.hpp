@@ -57,14 +57,6 @@ namespace meevax::inline kernel
     auto identify(object const& variable, object const& bound_variables) const -> object;
 
     auto identify(object const& variable, object const& bound_variables) -> object;
-
-    auto sweep(let const& form,
-               let const& sequence,
-               let const& bound_variables,
-               let const& current_environment,
-               syntactic_closure::alpha &,
-               let const& formals = unit,
-               let const& reversed_binding_specs = unit) const -> std::tuple<object, object, object>;
   };
 
   auto core_syntactic_environment() -> object const&;
