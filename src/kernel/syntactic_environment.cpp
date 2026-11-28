@@ -32,6 +32,14 @@
 
 namespace meevax::inline kernel
 {
+  auto constexpr y = [](auto&& f)
+  {
+    return [f = std::forward<decltype(f)>(f)](auto&&... xs) -> decltype(auto)
+    {
+      return f(f, std::forward<decltype(xs)>(xs)...);
+    };
+  };
+
   auto syntactic_environment::compile(object const& form) -> object
   {
     return generate(convert(expand(form, first), first), first);
@@ -698,11 +706,168 @@ namespace meevax::inline kernel
     {
       if (let const& identity = std::as_const(*this).identify(car(form), bound_variables); identity.is<absolute>() and cdr(identity).is<syntax>())
       {
-        return cdr(identity).as<syntax>().generate(*this, cdr(form), bound_variables, continuation);
+        switch (cdr(identity).as<syntax>().kind)
+        {
+        case syntax::quote:
+          return cons(make<instruction>(instruction::load_constant),
+                      cadr(form).is<syntactic_closure>() ? cadr(form).as<syntactic_closure>().form : cadr(form),
+                      continuation);
+
+        case syntax::quote_syntax:
+          return cons(make<instruction>(instruction::load_constant),
+                      cadr(form),
+                      continuation);
+
+        case syntax::lambda:
+          return cons(make<instruction>(instruction::load_closure),
+                      y([&](auto recur, object const& form, object const& bound_variables, object const& continuation)
+                        {
+                          if (cdr(form).is<null>())
+                          {
+                            return generate(car(form), bound_variables, continuation);
+                          }
+                          else
+                          {
+                            return generate(car(form),
+                                            bound_variables,
+                                            cons(make<instruction>(instruction::drop),
+                                                 recur(recur, cdr(form), bound_variables, continuation)));
+                          }
+                        })(cddr(form),
+                           cons(cadr(form), bound_variables),
+                           unit),
+                      continuation);
+
+        case syntax::conditional:
+          return generate(cadr(form),
+                          bound_variables,
+                          list(make<instruction>(instruction::select),
+                               generate(caddr(form), bound_variables, continuation),
+                               cdddr(form) ? generate(cadddr(form), bound_variables, continuation)
+                                           : cons(make<instruction>(instruction::load_constant), unspecified, continuation)));
+
+        case syntax::set:
+          if (let const& identity = identify(cadr(form), bound_variables); identity.is<relative>())
+          {
+            return generate(caddr(form),
+                            bound_variables,
+                            cons(make<instruction>(instruction::store_relative), identity, continuation));
+          }
+          else if (identity.is<variadic>())
+          {
+            return generate(caddr(form),
+                            bound_variables,
+                            cons(make<instruction>(instruction::store_variadic), identity, continuation));
+          }
+          else
+          {
+            assert(identity.is<absolute>());
+            return generate(caddr(form),
+                            bound_variables,
+                            cons(make<instruction>(instruction::store_absolute), identity, continuation));
+          }
+
+        case syntax::sequence:
+          return y([&](auto recur, object const& form) -> object
+                   {
+                     if (cdr(form).is<null>()) // is tail sequence
+                     {
+                       return generate(car(form), bound_variables, continuation);
+                     }
+                     else
+                     {
+                       /*
+                          The top-level sequential expression may contain macro
+                          definitions. In that case, the macro definition must
+                          be compiled before the macro is used (the evaluation
+                          order of function arguments in C++ is not specified,
+                          but in most environments they are evaluated from
+                          right to left). Therefore, the first expression is
+                          compiled with a continuation whose tail is patched
+                          after compiling the remaining expressions.
+                        */
+                       let rest = list(make<instruction>(instruction::drop)); // Pop result of head expression
+
+                       let const& code = generate(car(form), bound_variables, rest);
+
+                       cdr(rest) = recur(recur, cdr(form));
+
+                       return code;
+                     }
+                   })(cdr(form));
+
+        case syntax::define:
+          assert(cadr(form).is_also<identifier>());
+
+          if (bound_variables)
+          {
+            throw error(make<string>("definition cannot appear in this syntactic-context"), unit);
+          }
+          else
+          {
+            return generate(cddr(form) ? caddr(form) : unspecified,
+                            bound_variables,
+                            cons(make<instruction>(instruction::store_absolute),
+                                 identify(cadr(form), bound_variables),
+                                 continuation));
+          }
+
+        case syntax::define_syntax:
+          {
+            assert(cadr(form).is_also<identifier>());
+
+            let identity = identify(cadr(form), unit);
+
+            cdr(identity) = make<transformer>(environment().execute(generate(convert(caddr(form), bound_variables), bound_variables)),
+                                              make<syntactic_environment>(bound_variables, second));
+
+            return cons(make<instruction>(instruction::load_constant), unspecified, continuation);
+          }
+
+        case syntax::current:
+          return cons(make<instruction>(instruction::current),
+                      cadr(form),
+                      continuation);
+
+        case syntax::install:
+          return generate(caddr(form),
+                          bound_variables,
+                          cons(make<instruction>(instruction::install),
+                               cadr(form),
+                               continuation));
+
+        default:
+          assert(false);
+          std::terminate();
+        }
       }
     }
 
-    return generator::call(*this, form, bound_variables, continuation);
+    return y([&](auto recur, object const& form, object const& continuation) -> object
+             {
+               if (form.is<pair>())
+               {
+                 return recur(recur,
+                              cdr(form),
+                              generate(car(form),
+                                       bound_variables,
+                                       continuation));
+               }
+               else if (form.is<null>())
+               {
+                 return continuation;
+               }
+               else
+               {
+                 return generate(form,
+                                 bound_variables,
+                                 cons(make<instruction>(instruction::list_values),
+                                      continuation));
+               }
+             })(cdr(form),
+                generate(car(form),
+                         bound_variables,
+                         list(make<instruction>(instruction::call))));
   }
 
   auto syntactic_environment::identify(object const& variable,

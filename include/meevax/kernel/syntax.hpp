@@ -30,8 +30,8 @@ namespace meevax::inline kernel
     {
       quote,
       quote_syntax,
-      call,
-      operand,
+      call, // TODO REMOVE THIS!!!
+      operand, // TODO REMOVE THIS!!!
       lambda,
       body,
       conditional,
