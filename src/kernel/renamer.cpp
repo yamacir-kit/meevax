@@ -28,6 +28,7 @@ namespace meevax::inline kernel
   renamer::renamer(let const& syntactic_environment, let const& free_names, renamer * outer)
     : syntactic_environment { syntactic_environment }
     , free_names            { free_names }
+    , dictionary            {}
     , outer                 { outer }
   {}
 

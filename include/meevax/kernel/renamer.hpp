@@ -23,13 +23,9 @@ namespace meevax::inline kernel
 {
   struct renamer
   {
-    let syntactic_environment;
-
-    let free_names;
+    let syntactic_environment, free_names, dictionary;
 
     renamer * outer;
-
-    let dictionary;
 
     explicit renamer(let const& syntactic_environment, let const& free_names = unit, renamer * outer = nullptr);
 
