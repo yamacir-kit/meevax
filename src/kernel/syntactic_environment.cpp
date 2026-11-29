@@ -16,12 +16,12 @@
 
 #include <algorithm>
 #include <meevax/kernel/boolean.hpp>
+#include <meevax/kernel/conditional_expand.hpp>
 #include <meevax/kernel/continuation.hpp>
 #include <meevax/kernel/control.hpp>
 #include <meevax/kernel/environment.hpp>
-#include <meevax/kernel/expander.hpp>
-#include <meevax/kernel/generator.hpp>
 #include <meevax/kernel/identity.hpp>
+#include <meevax/kernel/include.hpp>
 #include <meevax/kernel/proper_list.hpp>
 #include <meevax/kernel/symbol.hpp>
 #include <meevax/kernel/syntactic_environment.hpp>
@@ -31,6 +31,14 @@
 
 namespace meevax::inline kernel
 {
+  auto constexpr y = [](auto&& f)
+  {
+    return [f = std::forward<decltype(f)>(f)](auto&&... xs) -> decltype(auto)
+    {
+      return f(f, std::forward<decltype(xs)>(xs)...);
+    };
+  };
+
   auto syntactic_environment::compile(object const& form) -> object
   {
     return generate(convert(expand(form, first), first), first);
@@ -38,60 +46,277 @@ namespace meevax::inline kernel
 
   auto syntactic_environment::convert(object const& form, object const& bound_variables) const -> object
   {
-    return T_c(form, bound_variables, make<continuation>());
-  }
+    struct // Matt Might's one-pass CPS transformation: https://matt.might.net/articles/cps-conversion/
+    {
+      syntactic_environment const& lexical;
 
-  auto syntactic_environment::T_c(object const& form, object const& bound_variables, syntactic_continuation const& c) const -> object
-  {
-    if (not form.is<pair>())
-    {
-      return list(c, M(form, bound_variables));
-    }
-    else if (car(form).is_also<identifier>())
-    {
-      if (let const& identity = identify(car(form), bound_variables); identity.is_also<absolute>() and cdr(identity).is<syntax>())
+      auto T_c(object const& form, object const& bound_variables, object const& c) const -> object
       {
-        return cdr(identity).as<syntax>().T_c(*this, form, bound_variables, c);
+        if (not form.is<pair>())
+        {
+          return list(c, M(form, bound_variables));
+        }
+        else if (car(form).is_also<identifier>())
+        {
+          if (let const& identity = lexical.identify(car(form), bound_variables); identity.is_also<absolute>() and cdr(identity).is<syntax>())
+          {
+            switch (cdr(identity).as<syntax>().kind)
+            {
+            case syntax::quote:
+            case syntax::quote_syntax:
+            case syntax::current:
+              return list(c, form);
+
+            case syntax::lambda:
+              return list(c, M(form, bound_variables));
+
+            case syntax::conditional:
+              if (c.is<pair>())
+              {
+                let const k = make<symbol>("$k");
+
+                return list(list(default_rename("lambda"),
+                                 list(k),
+                                 T_c(form, bound_variables, k)),
+                            c);
+              }
+              else
+              {
+                return T_k(cadr(form), bound_variables, [&](let const& a)
+                {
+                  return list(default_rename("if"),
+                              a,
+                              T_c(caddr(form),                              bound_variables, c),
+                              T_c(cdddr(form) ? cadddr(form) : unspecified, bound_variables, c));
+                });
+              }
+
+            case syntax::set:
+            case syntax::define:
+            case syntax::install:
+              return T_k(form, bound_variables, [&](let const& a)
+              {
+                return list(c, a);
+              });
+
+            case syntax::letrec:
+              {
+                let const formals1 = map(car, cadr(form));
+
+                let const formals2 = map([](let const&) { return make<symbol>("$temporary"); }, cadr(form));
+
+                let body = cddr(form);
+
+                for (let xs = reverse(formals1), ys = reverse(formals2); xs; xs = cdr(xs), ys = cdr(ys))
+                {
+                  body = cons(list(default_rename("set!"), car(xs), car(ys)), body);
+                }
+
+                return T_c(cons(list(default_rename("lambda"),
+                                     formals1,
+                                     cons(cons(default_rename("lambda"),
+                                               formals2,
+                                               body),
+                                          map(cadr, cadr(form)))),
+                                make_list(length(formals1), unspecified)),
+                           bound_variables,
+                           c);
+              }
+
+            case syntax::sequence:
+              if (cdr(form).is<null>())
+              {
+                return list(c, unspecified);
+              }
+              else if (cddr(form).is<null>())
+              {
+                return T_c(cadr(form), bound_variables, c);
+              }
+              else
+              {
+                return T_c(cadr(form),
+                           bound_variables,
+                           list(default_rename("lambda"),
+                                make<symbol>("$xs"),
+                                T_c(cons(car(form), cddr(form)), bound_variables, c)));
+              }
+
+            case syntax::define_syntax:
+              return list(default_rename("begin"), form, list(c, unspecified));
+
+            case syntax::call_with_current_continuation:
+              if (c.is<pair>())
+              {
+                let const k = make<symbol>("$k");
+
+                return list(list(default_rename("lambda"),
+                                 list(k),
+                                 T_c(form, bound_variables, k)),
+                            c);
+              }
+              else
+              {
+                return T_k(cadr(form), bound_variables, [&](let const& f)
+                           {
+                             let const xs = make<symbol>("$xs");
+
+                             return list(f,
+                                         c,
+                                         list(default_rename("lambda"),
+                                              cons(make<symbol>("$_"), xs),
+                                              cons(c, xs)));
+                           });
+              }
+
+            case syntax::call_with_values:
+              return T_k(cadr(form), bound_variables, [&](let const& producer)
+              {
+                return T_k(caddr(form), bound_variables, [&](let const& consumer)
+                {
+                  let const xs = make<symbol>("$xs");
+
+                  return list(producer,
+                              list(default_rename("lambda"),
+                                   xs,
+                                   cons(consumer, c, xs)));
+                });
+              });
+
+            default:
+              assert(false);
+              std::terminate();
+            }
+          }
+        }
+
+        return T_k(car(form), bound_variables, [&](let const& f)
+        {
+          return T_star_k(cdr(form), bound_variables, [&](let const& xs)
+          {
+            return cons(f, c, xs);
+          });
+        });
       }
-    }
 
-    return converter::call(*this, form, bound_variables, c);
-  }
-
-  auto syntactic_environment::T_k(object const& form, object const& bound_variables, administrative_beta_reducer const& k) const -> object
-  {
-    if (not form.is<pair>())
-    {
-      return k(M(form, bound_variables));
-    }
-    else if (car(form).is_also<identifier>())
-    {
-      if (let const& identity = identify(car(form), bound_variables); identity.is_also<absolute>() and cdr(identity).is<syntax>())
+      auto T_k(object const& form, object const& bound_variables, std::function<auto (object const&) -> object> const& k) const -> object
       {
-        return cdr(identity).as<syntax>().T_k(*this, form, bound_variables, k);
+        if (not form.is<pair>())
+        {
+          return k(M(form, bound_variables));
+        }
+        else if (car(form).is_also<identifier>())
+        {
+          if (let const& identity = lexical.identify(car(form), bound_variables); identity.is_also<absolute>() and cdr(identity).is<syntax>())
+          {
+            switch (cdr(identity).as<syntax>().kind)
+            {
+            case syntax::quote:
+            case syntax::quote_syntax:
+            case syntax::current:
+              return k(form);
+
+            case syntax::lambda:
+              return k(M(form, bound_variables));
+
+            case syntax::conditional:
+            case syntax::letrec:
+            case syntax::call_with_current_continuation:
+            case syntax::call_with_values:
+              {
+                let const x = make<symbol>("$x");
+                return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
+              }
+
+            case syntax::set:
+            case syntax::install:
+              return T_k(cddr(form) ? caddr(form) : unspecified, bound_variables, [&](let const& a)
+              {
+                return list(default_rename("begin"),
+                            list(car(form),
+                                 M(cadr(form), bound_variables),
+                                 a),
+                            k(unspecified));
+              });
+
+            case syntax::sequence:
+              if (cdr(form).is<null>())
+              {
+                return k(unspecified);
+              }
+              else if (cddr(form).is<null>())
+              {
+                return T_k(cadr(form), bound_variables, k);
+              }
+              else
+              {
+                return T_c(cadr(form),
+                           bound_variables,
+                           list(default_rename("lambda"),
+                                make<symbol>("$xs"),
+                                T_k(cons(car(form), cddr(form)), bound_variables, k)));
+              }
+
+            case syntax::define:
+              assert(bound_variables.is<null>());
+              return T_k(cons(default_rename("set!"), cdr(form)), bound_variables, k);
+
+            case syntax::define_syntax:
+              return list(default_rename("begin"), form, k(unspecified));
+
+            default:
+              assert(false);
+              std::terminate();
+            }
+          }
+        }
+
+        let const x = make<symbol>("$x");
+
+        return T_c(form, bound_variables, list(default_rename("lambda"), list(x), k(x)));
       }
-    }
 
-    return converter::call(*this, form, bound_variables, k);
-  }
+      auto T_star_k(object const& form, object const& bound_variables, std::function<auto (object const&) -> object> const& k) const -> object
+      {
+        if (form.is<pair>())
+        {
+          return T_k(car(form), bound_variables, [&](let const& x)
+          {
+            return T_star_k(cdr(form), bound_variables, [&](let const& xs)
+            {
+              return k(cons(x, xs));
+            });
+          });
+        }
+        else if (form.is<null>())
+        {
+          return k(unit);
+        }
+        else
+        {
+          return T_k(form, bound_variables, k);
+        }
+      }
 
-  auto syntactic_environment::M(object const& form, object const& bound_variables) const -> object
-  {
-    if (form.is<pair>())
-    {
-      let const k = make<symbol>("$k");
+      auto M(object const& form, object const& bound_variables) const -> object
+      {
+        if (form.is<pair>())
+        {
+          let const k = make<symbol>("$k");
 
-      return list(default_rename("lambda"),
-                  cons(k, cadr(form)),
-                  converter::body(*this,
-                                  cddr(form),
-                                  cons(cadr(form), bound_variables),
-                                  k));
-    }
-    else
-    {
-      return form;
-    }
+          return list(default_rename("lambda"),
+                      cons(k, cadr(form)),
+                      T_c(cons(default_rename("begin"), cddr(form)),
+                          cons(cadr(form), bound_variables),
+                          k));
+        }
+        else
+        {
+          return form;
+        }
+      }
+    } const converter { *this };
+
+    return converter.T_c(form, bound_variables, make<continuation>());
   }
 
   auto syntactic_environment::define(object const& variable, object const& value) -> object
@@ -105,48 +330,346 @@ namespace meevax::inline kernel
   auto syntactic_environment::expand(object const& form,
                                      object const& bound_variables) const -> object
   {
-    auto enclosure = syntactic_closure(make<syntactic_environment>(bound_variables, second), unit, form);
-    auto alpha = syntactic_closure::alpha(&enclosure, nullptr);
-    return expand(form, bound_variables, alpha);
+    auto outermost_renamer = renamer(make<syntactic_environment>(bound_variables, second));
+
+    return expand(form, bound_variables, outermost_renamer);
   }
 
   auto syntactic_environment::expand(object const& form,
                                      object const& bound_variables,
-                                     syntactic_closure::alpha & alpha) const -> object
+                                     renamer & rename) const -> object
   {
+    auto operands = y([&](auto recur, object const& form) -> object
+    {
+      if (form.is<pair>())
+      {
+        return cons(expand(car(form), bound_variables, rename), recur(recur, cdr(form)));
+      }
+      else
+      {
+        return expand(form, bound_variables, rename);
+      }
+    });
+
+    auto body = y([this](auto recur, object const& form, object const& bound_variables, auto & rename)
+    {
+      auto sweep = y([&](auto sweep,
+                         let const& sequence,
+                         let const& current_environment,
+                         let const& formals = unit,
+                         let const& reversed_binding_specs = unit) -> std::tuple<object, object, object>
+      {
+        auto reset = [&](let const& formals)
+        {
+          return sweep(sweep, form, make<syntactic_environment>(cons(formals, bound_variables), second), formals);
+        };
+
+        if (sequence.is<pair>())
+        {
+          if (car(sequence).is<syntactic_closure>() and identify(car(sequence), car(current_environment)) == f)
+          {
+            return sweep(sweep,
+                         cons(car(sequence).as<syntactic_closure>().expand(car(current_environment), rename),
+                              cdr(sequence)),
+                         current_environment,
+                         formals,
+                         reversed_binding_specs);
+          }
+          else if (car(sequence).is<pair>() and caar(sequence).is_also<identifier>())
+          {
+            if (let const& identity = identify(rename(caar(sequence)), bound_variables); identity.is_also<absolute>())
+            {
+              if (let const& value = cdr(identity); value.is<transformer>())
+              {
+                return sweep(sweep,
+                             cons(value.as<transformer>().transform(car(sequence), current_environment),
+                                  cdr(sequence)),
+                             current_environment,
+                             formals,
+                             reversed_binding_specs);
+              }
+              else if (value.is<syntax>())
+              {
+                if (auto const& name = value.as<syntax>().name.name; name == "begin")
+                {
+                  return sweep(sweep,
+                               append(cdar(sequence), cdr(sequence)),
+                               current_environment,
+                               formals,
+                               reversed_binding_specs);
+                }
+                else if (name == "define") // <form> = ((define ...) <definition or expression>*)
+                {
+                  if (cadar(sequence).is<pair>()) // <form> = ((define (<variable> . <formals>) <body>) <definition or expression>*)
+                  {
+                    if (let const& variable = caadar(sequence); memq(variable, formals) != f)
+                    {
+                      return sweep(sweep,
+                                   cdr(sequence),
+                                   current_environment,
+                                   formals,
+                                   cons(list(variable,
+                                             cons(default_rename("lambda"),
+                                                  cdadar(sequence), // <formals>
+                                                  cddar(sequence))),
+                                        reversed_binding_specs));
+                    }
+                    else
+                    {
+                      return reset(append(formals, list(variable)));
+                    }
+                  }
+                  else // <form> = ((define <variable> <expression>) <definition or expression>*)
+                  {
+                    if (let const& variable = cadar(sequence); memq(variable, formals) != f)
+                    {
+                      return sweep(sweep,
+                                   cdr(sequence),
+                                   current_environment,
+                                   formals,
+                                   cons(cdar(sequence), // (<variables> <expression>)
+                                        reversed_binding_specs));
+                    }
+                    else
+                    {
+                      return reset(append(formals, list(variable)));
+                    }
+                  }
+                }
+                else if (name == "define-syntax") // <form> = ((define-syntax <keyword> <transformer spec>) <definition or expression>*)
+                {
+                  if (auto iter = std::ranges::find_if(formals | as_proper_list, [&](let const& formal)
+                                                       {
+                                                         return formal.is<macro>() and eq(car(formal), cadar(sequence));
+                                                       });
+                      iter != std::ranges::end(formals | as_proper_list))
+                  {
+                    return sweep(sweep,
+                                 cdr(sequence),
+                                 current_environment,
+                                 formals,
+                                 cons(list(*iter), // <transformer spec>
+                                      reversed_binding_specs));
+                  }
+                  else
+                  {
+                    return reset(append(formals, list(make<macro>(cadar(sequence), caddar(sequence)))));
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        return std::make_tuple(reversed_binding_specs, sequence, current_environment);
+      });
+
+      if (auto [reversed_binding_specs, sequence, current_environment] = sweep(form, make<syntactic_environment>(bound_variables, second)); reversed_binding_specs)
+      {
+        /*
+           (letrec* <binding specs> <sequence>)
+
+               => ((lambda <variables> <assignments> <sequence>)
+                   <dummy 1> ... <dummy n>)
+
+           where <binding specs> = ((<variable 1> <initial 1>) ...
+                                    (<variable n> <initial n>))
+        */
+        let & formals = caar(current_environment);
+
+        for (let const& binding_spec : reversed_binding_specs | as_proper_list)
+        {
+          if (not car(binding_spec).is<macro>()) // The binding-spec is not an internal syntax definition.
+          {
+            sequence = cons(cons(default_rename("set!"), binding_spec), sequence);
+          }
+        }
+
+        for (let & formal : formals | as_proper_list)
+        {
+          if (formal.is<macro>()) // is internal-sytnax-definition
+          {
+            cdr(formal) = make<transformer>(environment().execute(current_environment.template as<syntactic_environment>().compile(cdr(formal) /* <transformer spec> */)),
+                                            current_environment);
+          }
+        }
+
+        return expand(list(cons(cons(default_rename("lambda"),
+                                     formals,
+                                     sequence),
+                                make_list(length(formals), unit))),
+                      bound_variables,
+                      rename);
+      }
+      else if (sequence.template is<pair>())
+      {
+        return cons(expand(car(sequence), bound_variables, rename), recur(recur, cdr(sequence), bound_variables, rename));
+      }
+      else
+      {
+        return expand(sequence, bound_variables, rename);
+      }
+    });
+
     if (not form.is<pair>())
     {
       if (form.is<syntactic_closure>() and identify(form, bound_variables) == f)
       {
-        return form.as<syntactic_closure>().expand(bound_variables, alpha);
+        return form.as<syntactic_closure>().expand(bound_variables, rename);
       }
       else
       {
-        return form.is_also<identifier>() ? alpha.convert(form) : form;
+        return form.is_also<identifier>() ? rename(form) : form;
       }
     }
     else if (car(form).is_also<identifier>())
     {
-      let const identifier = alpha.convert(car(form));
-
-      if (let const& identity = identifier.is<syntactic_closure>() ? identifier.as<syntactic_closure>().identify(bound_variables)
-                                                                   : identify(car(form), bound_variables);
-          identity.is_also<absolute>())
+      if (let const& identity = identify(rename(car(form)), bound_variables); identity.is_also<absolute>())
       {
         if (let const& value = cdr(identity); value.is<transformer>())
         {
           return expand(value.as<transformer>().transform(form, make<syntactic_environment>(bound_variables, second)),
                         bound_variables,
-                        alpha);
+                        rename);
         }
         else if (value.is<syntax>())
         {
-          return value.as<syntax>().expand(*this, form, bound_variables, alpha);
+          switch (value.as<syntax>().kind)
+          {
+          case syntax::quote:
+          case syntax::quote_syntax:
+            return form;
+
+          case syntax::lambda:
+            {
+              auto local_rename = rename;
+
+              let const& formals = local_rename(cadr(form), bound_variables);
+
+              return cons(rename(car(form)) /* lambda */,
+                          cons(formals,
+                               body(cddr(form),
+                                    cons(formals, bound_variables),
+                                    local_rename)));
+            }
+
+          case syntax::conditional:
+          case syntax::set:
+          case syntax::call_with_current_continuation:
+          case syntax::call_with_values:
+          case syntax::current:
+          case syntax::install:
+            return cons(rename(car(form)), operands(cdr(form)));
+
+          case syntax::include:
+            return expand(cons(default_rename("begin"), include(cadr(form))), bound_variables, rename);
+
+          case syntax::include_case_insensitive:
+            return expand(cons(default_rename("begin"), include<case_insensitive>(cadr(form))), bound_variables, rename);
+
+          case syntax::conditional_expand:
+            return expand(cons(default_rename("begin"), conditional_expand(cdr(form))), bound_variables, rename);
+
+          case syntax::letrec:
+            {
+              let const extended_bound_variables = cons(rename(map(car, cadr(form)), bound_variables), bound_variables);
+
+              return cons(car(form),
+                          map([&](let const& binding)
+                              {
+                                return list(car(binding), expand(cadr(binding), extended_bound_variables, rename));
+                              },
+                              cadr(form)),
+                          body(cddr(form), extended_bound_variables, rename));
+            }
+
+          case syntax::sequence:
+            return y([&](auto recur, object const& form) -> object
+                     {
+                       if (form.is<pair>())
+                       {
+                         return cons(expand(car(form), bound_variables, rename), recur(recur, cdr(form)));
+                       }
+                       else
+                       {
+                         return expand(form, bound_variables, rename);
+                       }
+                     })(form);
+
+          case syntax::let_syntax:
+            {
+              let const current_environment = make<syntactic_environment>(bound_variables, second);
+
+              auto formal = [&](let const& syntax_spec)
+              {
+                return make<macro>(car(syntax_spec) /* keyword */,
+                                   make<transformer>(environment().execute(current_environment.as<syntactic_environment>().compile(cadr(syntax_spec) /* transformer spec */)),
+                                                     current_environment));
+              };
+
+              let const formals = map(formal, cadr(form));
+
+              return expand(list(cons(default_rename("lambda"),
+                                      formals,
+                                      cddr(form) /* body */)),
+                            bound_variables,
+                            rename);
+            }
+
+          case syntax::letrec_syntax:
+            {
+              let current_environment = make<syntactic_environment>(bound_variables, second);
+
+              auto formal = [&](let const& syntax_spec)
+              {
+                return make<macro>(car(syntax_spec) /* keyword */,
+                                   make<transformer>(environment().execute(current_environment.as<syntactic_environment>().compile(cadr(syntax_spec) /* transformer spec */)),
+                                                     current_environment));
+              };
+
+              let const formals = map(formal, cadr(form));
+
+              current_environment.as<syntactic_environment>().first = cons(formals, bound_variables);
+
+              return expand(list(cons(default_rename("lambda"),
+                                      formals,
+                                      cddr(form) /* body */)),
+                            bound_variables,
+                            rename);
+            }
+
+          case syntax::define:
+            {
+              if (cadr(form).is<pair>()) // (define (<variable> . <formals>) <body>)
+              {
+                return list(rename(car(form)),
+                            caadr(form) /* variable */,
+                            expand(cons(default_rename("lambda"),
+                                        cdadr(form) /* formals */,
+                                        cddr(form) /* body */),
+                                   bound_variables,
+                                   rename));
+              }
+              else // (define <variable> <expression>)
+              {
+                return cons(rename(car(form)),
+                            cadr(form),
+                            cddr(form) ? list(expand(caddr(form), bound_variables, rename)) : unit);
+              }
+            }
+
+          case syntax::define_syntax:
+            return list(rename(car(form)), cadr(form), expand(caddr(form), bound_variables, rename));
+
+          default:
+            assert(false);
+            std::terminate();
+          }
         }
       }
     }
 
-    return expander::call(*this, form, bound_variables, alpha);
+    return cons(expand(car(form), bound_variables, rename), operands(cdr(form)));
   }
 
   auto syntactic_environment::generate(object const& form,
@@ -249,11 +772,168 @@ namespace meevax::inline kernel
     {
       if (let const& identity = std::as_const(*this).identify(car(form), bound_variables); identity.is<absolute>() and cdr(identity).is<syntax>())
       {
-        return cdr(identity).as<syntax>().generate(*this, cdr(form), bound_variables, continuation);
+        switch (cdr(identity).as<syntax>().kind)
+        {
+        case syntax::quote:
+          return cons(make<instruction>(instruction::load_constant),
+                      cadr(form).is<syntactic_closure>() ? cadr(form).as<syntactic_closure>().form : cadr(form),
+                      continuation);
+
+        case syntax::quote_syntax:
+          return cons(make<instruction>(instruction::load_constant),
+                      cadr(form),
+                      continuation);
+
+        case syntax::lambda:
+          return cons(make<instruction>(instruction::load_closure),
+                      y([&](auto recur, object const& form, object const& bound_variables, object const& continuation)
+                        {
+                          if (cdr(form).is<null>())
+                          {
+                            return generate(car(form), bound_variables, continuation);
+                          }
+                          else
+                          {
+                            return generate(car(form),
+                                            bound_variables,
+                                            cons(make<instruction>(instruction::drop),
+                                                 recur(recur, cdr(form), bound_variables, continuation)));
+                          }
+                        })(cddr(form),
+                           cons(cadr(form), bound_variables),
+                           unit),
+                      continuation);
+
+        case syntax::conditional:
+          return generate(cadr(form),
+                          bound_variables,
+                          list(make<instruction>(instruction::select),
+                               generate(caddr(form), bound_variables, continuation),
+                               cdddr(form) ? generate(cadddr(form), bound_variables, continuation)
+                                           : cons(make<instruction>(instruction::load_constant), unspecified, continuation)));
+
+        case syntax::set:
+          if (let const& identity = identify(cadr(form), bound_variables); identity.is<relative>())
+          {
+            return generate(caddr(form),
+                            bound_variables,
+                            cons(make<instruction>(instruction::store_relative), identity, continuation));
+          }
+          else if (identity.is<variadic>())
+          {
+            return generate(caddr(form),
+                            bound_variables,
+                            cons(make<instruction>(instruction::store_variadic), identity, continuation));
+          }
+          else
+          {
+            assert(identity.is<absolute>());
+            return generate(caddr(form),
+                            bound_variables,
+                            cons(make<instruction>(instruction::store_absolute), identity, continuation));
+          }
+
+        case syntax::sequence:
+          return y([&](auto recur, object const& form) -> object
+                   {
+                     if (cdr(form).is<null>()) // is tail sequence
+                     {
+                       return generate(car(form), bound_variables, continuation);
+                     }
+                     else
+                     {
+                       /*
+                          The top-level sequential expression may contain macro
+                          definitions. In that case, the macro definition must
+                          be compiled before the macro is used (the evaluation
+                          order of function arguments in C++ is not specified,
+                          but in most environments they are evaluated from
+                          right to left). Therefore, the first expression is
+                          compiled with a continuation whose tail is patched
+                          after compiling the remaining expressions.
+                        */
+                       let rest = list(make<instruction>(instruction::drop)); // Pop result of head expression
+
+                       let const& code = generate(car(form), bound_variables, rest);
+
+                       cdr(rest) = recur(recur, cdr(form));
+
+                       return code;
+                     }
+                   })(cdr(form));
+
+        case syntax::define:
+          assert(cadr(form).is_also<identifier>());
+
+          if (bound_variables)
+          {
+            throw error(make<string>("definition cannot appear in this syntactic-context"), unit);
+          }
+          else
+          {
+            return generate(cddr(form) ? caddr(form) : unspecified,
+                            bound_variables,
+                            cons(make<instruction>(instruction::store_absolute),
+                                 identify(cadr(form), bound_variables),
+                                 continuation));
+          }
+
+        case syntax::define_syntax:
+          {
+            assert(cadr(form).is_also<identifier>());
+
+            let identity = identify(cadr(form), unit);
+
+            cdr(identity) = make<transformer>(environment().execute(generate(convert(caddr(form), bound_variables), bound_variables)),
+                                              make<syntactic_environment>(bound_variables, second));
+
+            return cons(make<instruction>(instruction::load_constant), unspecified, continuation);
+          }
+
+        case syntax::current:
+          return cons(make<instruction>(instruction::current),
+                      cadr(form),
+                      continuation);
+
+        case syntax::install:
+          return generate(caddr(form),
+                          bound_variables,
+                          cons(make<instruction>(instruction::install),
+                               cadr(form),
+                               continuation));
+
+        default:
+          assert(false);
+          std::terminate();
+        }
       }
     }
 
-    return generator::call(*this, form, bound_variables, continuation);
+    return y([&](auto recur, object const& form, object const& continuation) -> object
+             {
+               if (form.is<pair>())
+               {
+                 return recur(recur,
+                              cdr(form),
+                              generate(car(form),
+                                       bound_variables,
+                                       continuation));
+               }
+               else if (form.is<null>())
+               {
+                 return continuation;
+               }
+               else
+               {
+                 return generate(form,
+                                 bound_variables,
+                                 cons(make<instruction>(instruction::list_values),
+                                      continuation));
+               }
+             })(cdr(form),
+                generate(car(form),
+                         bound_variables,
+                         list(make<instruction>(instruction::call))));
   }
 
   auto syntactic_environment::identify(object const& variable,
@@ -329,145 +1009,9 @@ namespace meevax::inline kernel
     }
   }
 
-  auto syntactic_environment::sweep(let const& form,
-                                    let const& sequence,
-                                    let const& bound_variables,
-                                    let const& current_environment,
-                                    syntactic_closure::alpha & alpha,
-                                    let const& formals,
-                                    let const& reversed_binding_specs) const -> std::tuple<object, object, object>
-  {
-    auto reset = [&](let const& formals)
-    {
-      return sweep(form,
-                   form,
-                   bound_variables,
-                   make<syntactic_environment>(cons(formals, bound_variables), second),
-                   alpha,
-                   formals);
-    };
-
-    if (sequence.is<pair>())
-    {
-      if (car(sequence).is<syntactic_closure>() and identify(car(sequence), car(current_environment)) == f)
-      {
-        return sweep(form,
-                     cons(car(sequence).as<syntactic_closure>().expand(car(current_environment), alpha),
-                          cdr(sequence)),
-                     bound_variables,
-                     current_environment,
-                     alpha,
-                     formals,
-                     reversed_binding_specs);
-      }
-      else if (car(sequence).is<pair>() and caar(sequence).is_also<identifier>())
-      {
-        if (let const& identity = identify(caar(sequence), bound_variables); identity.is_also<absolute>())
-        {
-          if (let const& value = cdr(identity); value.is<transformer>())
-          {
-            return sweep(form,
-                         cons(value.as<transformer>().transform(car(sequence), current_environment),
-                              cdr(sequence)),
-                         bound_variables,
-                         current_environment,
-                         alpha,
-                         formals,
-                         reversed_binding_specs);
-          }
-          else if (value.is<syntax>())
-          {
-            if (auto const& name = value.as<syntax>().name.name; name == "begin")
-            {
-              return sweep(form,
-                           append(cdar(sequence), cdr(sequence)),
-                           bound_variables,
-                           current_environment,
-                           alpha,
-                           formals,
-                           reversed_binding_specs);
-            }
-            else if (name == "define") // <form> = ((define ...) <definition or expression>*)
-            {
-              if (cadar(sequence).is<pair>()) // <form> = ((define (<variable> . <formals>) <body>) <definition or expression>*)
-              {
-                if (let const& variable = caadar(sequence); memq(variable, formals) != f)
-                {
-                  return sweep(form,
-                               cdr(sequence),
-                               bound_variables,
-                               current_environment,
-                               alpha,
-                               formals,
-                               cons(list(variable,
-                                         cons(default_rename("lambda"),
-                                              cdadar(sequence), // <formals>
-                                              cddar(sequence))),
-                                    reversed_binding_specs));
-                }
-                else
-                {
-                  return reset(append(formals, list(variable)));
-                }
-              }
-              else // <form> = ((define <variable> <expression>) <definition or expression>*)
-              {
-                if (let const& variable = cadar(sequence); memq(variable, formals) != f)
-                {
-                  return sweep(form,
-                               cdr(sequence),
-                               bound_variables,
-                               current_environment,
-                               alpha,
-                               formals,
-                               cons(cdar(sequence), // (<variables> <expression>)
-                                    reversed_binding_specs));
-                }
-                else
-                {
-                  return reset(append(formals, list(variable)));
-                }
-              }
-            }
-            else if (name == "define-syntax") // <form> = ((define-syntax <keyword> <transformer spec>) <definition or expression>*)
-            {
-              if (auto iter = std::ranges::find_if(formals | as_proper_list, [&](let const& formal)
-                                                   {
-                                                     return formal.is<macro>() and eq(car(formal), cadar(sequence));
-                                                   });
-                  iter != std::ranges::end(formals | as_proper_list))
-              {
-                return sweep(form,
-                             cdr(sequence),
-                             bound_variables,
-                             current_environment,
-                             alpha,
-                             formals,
-                             cons(list(*iter), // <transformer spec>
-                                  reversed_binding_specs));
-              }
-              else
-              {
-                return reset(append(formals, list(make<macro>(cadar(sequence), caddar(sequence)))));
-              }
-            }
-          }
-        }
-      }
-    }
-
-    return std::make_tuple(reversed_binding_specs, sequence, current_environment);
-  }
-
   auto core_syntactic_environment() -> object const&
   {
-    #define BIND(NAME, SYNTAX) \
-    make<absolute>(make_symbol(NAME), \
-                   make<syntax>(NAME, \
-                                expander::SYNTAX, \
-                                static_cast<decltype(syntax::T_c)>(converter::SYNTAX), \
-                                static_cast<decltype(syntax::T_k)>(converter::SYNTAX), \
-                                generator::SYNTAX))
+    #define BIND(NAME, SYNTAX) make<absolute>(make_symbol(NAME), make<syntax>(NAME, syntax::SYNTAX))
 
     let static const core_syntactic_environment = make<syntactic_environment>(
       unit,
