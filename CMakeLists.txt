@@ -145,7 +145,6 @@ install( # /usr/include/meevax
 
 install( # /usr/share/meevax/meevax-config.cmake
   EXPORT ${PROJECT_NAME}-config
-  EXPORT_LINK_INTERFACE_LIBRARIES
   DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}
   NAMESPACE Meevax::)
 
