@@ -24,7 +24,6 @@
 #include <meevax/kernel/symbol.hpp>
 #include <meevax/kernel/textual_input_port.hpp>
 #include <meevax/kernel/vector.hpp>
-#include <ranges>
 
 namespace meevax::inline kernel
 {
@@ -105,7 +104,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::at_end_of_file() const -> bool
   {
-    return istream().eof();
+    return lookahead ? lookahead.value().is_eof() : istream().eof();
   }
 
   auto textual_input_port::begin() -> iterator
@@ -168,7 +167,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::get_ready() const -> bool
   {
-    return static_cast<bool>(istream());
+    return lookahead.has_value() or static_cast<bool>(istream());
   }
 
   auto textual_input_port::peek() -> object
@@ -185,14 +184,12 @@ namespace meevax::inline kernel
 
   auto textual_input_port::peek_character() -> character
   {
-    auto c = take_character();
-
-    for (auto byte : c.utf8() | std::views::reverse)
+    if (not lookahead)
     {
-      istream().putback(byte);
+      lookahead = take_character();
     }
 
-    return c;
+    return lookahead.value();
   }
 
   auto concatenate(auto&&... xs)
@@ -637,6 +634,11 @@ namespace meevax::inline kernel
 
   auto textual_input_port::take_character() -> character
   {
+    if (lookahead)
+    {
+      return std::exchange(lookahead, std::nullopt).value();
+    }
+
     /*
        00000000 -- 0000007F: 0xxxxxxx
        00000080 -- 000007FF: 110xxxxx 10xxxxxx

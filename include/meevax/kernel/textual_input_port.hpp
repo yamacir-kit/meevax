@@ -62,6 +62,8 @@ namespace meevax::inline kernel
 
     bool fold_case = false;
 
+    std::optional<character> lookahead;
+
     auto at_end_of_file() const -> bool;
 
     auto begin() -> iterator;

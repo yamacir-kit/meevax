@@ -21,6 +21,8 @@ namespace meevax::inline kernel
 {
   auto input_file_port::close() -> void
   {
+    lookahead.reset();
+
     return ifstream.close();
   }
 
