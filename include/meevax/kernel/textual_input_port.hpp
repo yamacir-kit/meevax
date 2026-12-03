@@ -17,6 +17,7 @@
 #ifndef INCLUDED_MEEVAX_KERNEL_TEXTUAL_INPUT_PORT_HPP
 #define INCLUDED_MEEVAX_KERNEL_TEXTUAL_INPUT_PORT_HPP
 
+#include <deque>
 #include <meevax/kernel/input_port.hpp>
 #include <meevax/kernel/textual_context.hpp>
 #include <meevax/kernel/textual_port.hpp>
@@ -58,11 +59,32 @@ namespace meevax::inline kernel
       auto operator ++(int) -> iterator;
     };
 
+    struct putback_streambuf : std::streambuf
+    {
+      std::deque<char> chars;
+
+      textual_input_port & port;
+
+      explicit putback_streambuf(textual_input_port &);
+
+      auto pbackfail(int_type) -> int_type override;
+
+      auto peek(std::size_t) -> int_type;
+
+      auto uflow() -> int_type override;
+
+      auto underflow() -> int_type override;
+    };
+
+    putback_streambuf streambuf { *this };
+
+    std::istream istream { &streambuf };
+
     std::unordered_map<std::string, object> datum_labels;
 
-    bool fold_case = false;
-
     std::optional<character> lookahead;
+
+    bool fold_case = false;
 
     auto at_end_of_file() const -> bool;
 
@@ -114,9 +136,9 @@ namespace meevax::inline kernel
 
     virtual auto cons(object const&, object const&) -> object;
 
-    virtual auto istream() -> std::istream & = 0;
+    virtual auto source() -> std::istream & = 0;
 
-    virtual auto istream() const -> std::istream const& = 0;
+    virtual auto source() const -> std::istream const& = 0;
   };
 
   auto operator ==(textual_input_port::iterator const&,
