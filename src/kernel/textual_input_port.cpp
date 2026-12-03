@@ -24,7 +24,6 @@
 #include <meevax/kernel/symbol.hpp>
 #include <meevax/kernel/textual_input_port.hpp>
 #include <meevax/kernel/vector.hpp>
-#include <ranges>
 
 namespace meevax::inline kernel
 {
@@ -77,6 +76,54 @@ namespace meevax::inline kernel
     return not (a == b);
   }
 
+  textual_input_port::putback_streambuf::putback_streambuf(textual_input_port & port)
+    : port { port }
+  {}
+
+  auto textual_input_port::putback_streambuf::pbackfail(int_type c) -> int_type
+  {
+    if (c != traits_type::eof())
+    {
+      chars.push_front(traits_type::to_char_type(c));
+    }
+
+    return c;
+  }
+
+  auto textual_input_port::putback_streambuf::peek(std::size_t offset) -> int_type
+  {
+    while (chars.size() <= offset)
+    {
+      if (auto c = port.source().get(); c != traits_type::eof())
+      {
+        chars.push_back(traits_type::to_char_type(c));
+      }
+      else
+      {
+        return c;
+      }
+    }
+
+    return traits_type::to_int_type(chars[offset]);
+  }
+
+  auto textual_input_port::putback_streambuf::uflow() -> int_type
+  {
+    auto c = underflow();
+
+    if (c != traits_type::eof())
+    {
+      chars.pop_front();
+    }
+
+    return c;
+  }
+
+  auto textual_input_port::putback_streambuf::underflow() -> int_type
+  {
+    return peek(0);
+  }
+
   struct datum_label
   {
     std::string const n;
@@ -105,7 +152,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::at_end_of_file() const -> bool
   {
-    return istream().eof();
+    return lookahead ? lookahead.value().is_eof() : istream.eof();
   }
 
   auto textual_input_port::begin() -> iterator
@@ -168,7 +215,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::get_ready() const -> bool
   {
-    return static_cast<bool>(istream());
+    return lookahead.has_value() or static_cast<bool>(istream);
   }
 
   auto textual_input_port::peek() -> object
@@ -185,14 +232,12 @@ namespace meevax::inline kernel
 
   auto textual_input_port::peek_character() -> character
   {
-    auto c = take_character();
-
-    for (auto byte : c.utf8() | std::views::reverse)
+    if (not lookahead)
     {
-      istream().putback(byte);
+      lookahead = take_character();
     }
 
-    return c;
+    return lookahead.value();
   }
 
   auto concatenate(auto&&... xs)
@@ -637,35 +682,38 @@ namespace meevax::inline kernel
 
   auto textual_input_port::take_character() -> character
   {
+    if (lookahead)
+    {
+      return std::exchange(lookahead, std::nullopt).value();
+    }
+
     /*
        00000000 -- 0000007F: 0xxxxxxx
        00000080 -- 000007FF: 110xxxxx 10xxxxxx
        00000800 -- 0000FFFF: 1110xxxx 10xxxxxx 10xxxxxx
        00010000 -- 001FFFFF: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
     */
-    auto & source = istream();
-
-    if (auto const c = source.peek(); character::is_eof(c) or character::is_ascii(c))
+    if (auto const c = istream.peek(); character::is_eof(c) or character::is_ascii(c))
     {
-      return character(source.get());
+      return character(istream.get());
     }
     else if (0xC2 <= c and c <= 0xDF) // 11 bit
     {
-      return character((source.get() & 0b0001'1111) << 6 |
-                       (source.get() & 0b0011'1111));
+      return character((istream.get() & 0b0001'1111) << 6 |
+                       (istream.get() & 0b0011'1111));
     }
     else if (0xE0 <= c and c <= 0xEF) // 16 bit
     {
-      return character((source.get() & 0b0000'1111) << 12 |
-                       (source.get() & 0b0011'1111) <<  6 |
-                       (source.get() & 0b0011'1111));
+      return character((istream.get() & 0b0000'1111) << 12 |
+                       (istream.get() & 0b0011'1111) <<  6 |
+                       (istream.get() & 0b0011'1111));
     }
     else if (0xF0 <= c and c <= 0xF4) // 21 bit
     {
-      return character((source.get() & 0b0000'0111) << 18 |
-                       (source.get() & 0b0011'1111) << 12 |
-                       (source.get() & 0b0011'1111) <<  6 |
-                       (source.get() & 0b0011'1111));
+      return character((istream.get() & 0b0000'0111) << 18 |
+                       (istream.get() & 0b0011'1111) << 12 |
+                       (istream.get() & 0b0011'1111) <<  6 |
+                       (istream.get() & 0b0011'1111));
     }
     else
     {

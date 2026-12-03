@@ -26,12 +26,12 @@ namespace meevax::inline kernel
   auto standard_input_port::close() -> void
   {}
 
-  auto standard_input_port::istream() -> std::istream &
+  auto standard_input_port::source() -> std::istream &
   {
     return std::cin;
   }
 
-  auto standard_input_port::istream() const -> std::istream const&
+  auto standard_input_port::source() const -> std::istream const&
   {
     return std::cin;
   }
