@@ -69,7 +69,7 @@ namespace meevax::inline kernel
 
       auto pbackfail(int_type) -> int_type override;
 
-      auto peek(std::size_t) -> int_type;
+      auto sgetc_at(std::size_t) -> int_type;
 
       auto uflow() -> int_type override;
 
@@ -81,8 +81,6 @@ namespace meevax::inline kernel
     std::istream istream { &streambuf };
 
     std::unordered_map<std::string, object> datum_labels;
-
-    std::optional<character> lookahead;
 
     bool fold_case = false;
 
@@ -102,7 +100,7 @@ namespace meevax::inline kernel
 
     auto peek() -> object;
 
-    auto peek_character() -> character;
+    auto peek_character(std::size_t = 0) -> character;
 
     auto read(character = {}) -> object;
 

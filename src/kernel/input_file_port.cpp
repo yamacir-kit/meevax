@@ -23,8 +23,6 @@ namespace meevax::inline kernel
   {
     streambuf.chars.clear();
 
-    lookahead.reset();
-
     return ifstream.close();
   }
 
