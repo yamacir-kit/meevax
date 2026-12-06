@@ -180,6 +180,30 @@ namespace meevax::inline kernel
       return codepoint;
     }
 
+    auto constexpr size() const noexcept
+    {
+      if (codepoint < 0 or (0xD800 <= codepoint and codepoint <= 0xDFFF) or 0x10FFFF < codepoint)
+      {
+        return 0;
+      }
+      else if (codepoint <= 0x7F)
+      {
+        return 1;
+      }
+      else if (codepoint <= 0x7FF)
+      {
+        return 2;
+      }
+      else if (codepoint <= 0xFFFF)
+      {
+        return 3;
+      }
+      else
+      {
+        return 4;
+      }
+    }
+
     auto constexpr upcase() const noexcept
     {
       switch (codepoint)

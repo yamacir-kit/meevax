@@ -21,6 +21,8 @@ namespace meevax::inline kernel
 {
   auto input_file_port::close() -> void
   {
+    streambuf.chars.clear();
+
     return ifstream.close();
   }
 
@@ -34,12 +36,12 @@ namespace meevax::inline kernel
     return ifstream.is_open();
   }
 
-  auto input_file_port::istream() -> std::istream &
+  auto input_file_port::source() -> std::istream &
   {
     return ifstream;
   }
 
-  auto input_file_port::istream() const -> std::istream const&
+  auto input_file_port::source() const -> std::istream const&
   {
     return ifstream;
   }

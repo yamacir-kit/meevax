@@ -24,7 +24,6 @@
 #include <meevax/kernel/symbol.hpp>
 #include <meevax/kernel/textual_input_port.hpp>
 #include <meevax/kernel/vector.hpp>
-#include <ranges>
 
 namespace meevax::inline kernel
 {
@@ -77,6 +76,54 @@ namespace meevax::inline kernel
     return not (a == b);
   }
 
+  textual_input_port::putback_streambuf::putback_streambuf(textual_input_port & port)
+    : port { port }
+  {}
+
+  auto textual_input_port::putback_streambuf::pbackfail(int_type c) -> int_type
+  {
+    if (c != traits_type::eof())
+    {
+      chars.push_front(traits_type::to_char_type(c));
+    }
+
+    return c;
+  }
+
+  auto textual_input_port::putback_streambuf::sgetc_at(std::size_t char_offset) -> int_type
+  {
+    while (chars.size() <= char_offset)
+    {
+      if (auto i = port.source().get(); i != traits_type::eof())
+      {
+        chars.push_back(traits_type::to_char_type(i));
+      }
+      else
+      {
+        return i;
+      }
+    }
+
+    return traits_type::to_int_type(chars[char_offset]);
+  }
+
+  auto textual_input_port::putback_streambuf::uflow() -> int_type
+  {
+    auto c = underflow();
+
+    if (c != traits_type::eof())
+    {
+      chars.pop_front();
+    }
+
+    return c;
+  }
+
+  auto textual_input_port::putback_streambuf::underflow() -> int_type
+  {
+    return sgetc_at(0);
+  }
+
   struct datum_label
   {
     std::string const n;
@@ -105,7 +152,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::at_end_of_file() const -> bool
   {
-    return istream().eof();
+    return istream.eof();
   }
 
   auto textual_input_port::begin() -> iterator
@@ -168,7 +215,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::get_ready() const -> bool
   {
-    return static_cast<bool>(istream());
+    return static_cast<bool>(istream);
   }
 
   auto textual_input_port::peek() -> object
@@ -183,16 +230,77 @@ namespace meevax::inline kernel
     }
   }
 
-  auto textual_input_port::peek_character() -> character
+  auto textual_input_port::peek_character(std::size_t character_offset) -> character
   {
-    auto c = take_character();
-
-    for (auto byte : c.utf8() | std::views::reverse)
+    auto decode = [this](std::size_t char_offset) -> character
     {
-      istream().putback(byte);
-    }
+      struct rule
+      {
+        struct char_range
+        {
+          int min, max;
 
-    return c;
+          auto constexpr contains(int c) const -> bool
+          {
+            return min <= c and c <= max;
+          }
+        };
+
+        char_range char_ranges[4];
+
+        int width;
+      };
+
+      rule constexpr rules[] = { // Unicode Standard, Table 3-7 (multibyte sequences).
+        { { { 0xC2, 0xDF}, { 0x80, 0xBF },  {            }, {            } }, 2 },
+        { { { 0xE0, 0xE0}, { 0xA0, 0xBF },  { 0x80, 0xBF }, {            } }, 3 },
+        { { { 0xE1, 0xEC}, { 0x80, 0xBF },  { 0x80, 0xBF }, {            } }, 3 },
+        { { { 0xED, 0xED}, { 0x80, 0x9F },  { 0x80, 0xBF }, {            } }, 3 },
+        { { { 0xEE, 0xEF}, { 0x80, 0xBF },  { 0x80, 0xBF }, {            } }, 3 },
+        { { { 0xF0, 0xF0}, { 0x90, 0xBF },  { 0x80, 0xBF }, { 0x80, 0xBF } }, 4 },
+        { { { 0xF1, 0xF3}, { 0x80, 0xBF },  { 0x80, 0xBF }, { 0x80, 0xBF } }, 4 },
+        { { { 0xF4, 0xF4}, { 0x80, 0x8F },  { 0x80, 0xBF }, { 0x80, 0xBF } }, 4 },
+      };
+
+      if (auto const c_1 = streambuf.sgetc_at(char_offset); character::is_eof(c_1) or character::is_ascii(c_1))
+      {
+        return character(c_1);
+      }
+      else if (auto const row = std::ranges::find_if(rules, [c_1](rule const& r) { return r.char_ranges[0].contains(c_1); }); row != std::end(rules))
+      {
+        auto codepoint = c_1 & (0x7F >> row->width);
+
+        for (auto i = 1; i < row->width; ++i)
+        {
+          if (auto const c_i = streambuf.sgetc_at(char_offset + i); row->char_ranges[i].contains(c_i))
+          {
+            codepoint = (codepoint << 6) | (c_i & 0x3F);
+          }
+          else
+          {
+            throw read_error(make<string>("invalid UTF-8 character"), unit);
+          }
+        }
+
+        return character(codepoint);
+      }
+      else
+      {
+        throw read_error(make<string>("invalid UTF-8 character"), unit);
+      }
+    };
+
+    for (auto char_offset = std::size_t(); true; --character_offset)
+    {
+      if (auto const c = decode(char_offset); character_offset == 0 or c.is_eof())
+      {
+        return c;
+      }
+      else
+      {
+        char_offset += c.size();
+      }
+    }
   }
 
   auto concatenate(auto&&... xs)
@@ -637,39 +745,22 @@ namespace meevax::inline kernel
 
   auto textual_input_port::take_character() -> character
   {
-    /*
-       00000000 -- 0000007F: 0xxxxxxx
-       00000080 -- 000007FF: 110xxxxx 10xxxxxx
-       00000800 -- 0000FFFF: 1110xxxx 10xxxxxx 10xxxxxx
-       00010000 -- 001FFFFF: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
-    */
-    auto & source = istream();
-
-    if (auto const c = source.peek(); character::is_eof(c) or character::is_ascii(c))
+    if (not istream.good())
     {
-      return character(source.get());
+      return character(istream.get());
     }
-    else if (0xC2 <= c and c <= 0xDF) // 11 bit
+    else if (auto const c = peek_character(); c.is_eof())
     {
-      return character((source.get() & 0b0001'1111) << 6 |
-                       (source.get() & 0b0011'1111));
-    }
-    else if (0xE0 <= c and c <= 0xEF) // 16 bit
-    {
-      return character((source.get() & 0b0000'1111) << 12 |
-                       (source.get() & 0b0011'1111) <<  6 |
-                       (source.get() & 0b0011'1111));
-    }
-    else if (0xF0 <= c and c <= 0xF4) // 21 bit
-    {
-      return character((source.get() & 0b0000'0111) << 18 |
-                       (source.get() & 0b0011'1111) << 12 |
-                       (source.get() & 0b0011'1111) <<  6 |
-                       (source.get() & 0b0011'1111));
+      return character(istream.get());
     }
     else
     {
-      throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
+      for (auto n = c.size(); n != 0; --n)
+      {
+        istream.get();
+      }
+
+      return c;
     }
   }
 } // namespace meevax::kernel
