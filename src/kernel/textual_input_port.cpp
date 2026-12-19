@@ -203,13 +203,13 @@ namespace meevax::inline kernel
 
   auto textual_input_port::get_line() -> object
   {
-    if (auto s = take_character_until([](auto c) { return c == '\n'; }); at_end_of_file())
+    if (auto line = std::string(); std::getline(istream, line))
     {
-      return eof_object;
+      return make<string>(line);
     }
     else
     {
-      return make<string>(s);
+      return eof_object;
     }
   }
 
@@ -325,7 +325,20 @@ namespace meevax::inline kernel
       return std::isdigit(c);
     };
 
-    auto take_quoted = [this]
+    auto take_token = [this]()
+    {
+      auto token = string();
+
+      while (not is_special_character(peek_character()))
+      {
+        token.characters.emplace_back(fold_case ? take_character().downcase()
+                                                : take_character());
+      }
+
+      return token.utf8();
+    };
+
+    auto take_quoted = [&]
     {
       auto const quotation_mark = take_character();
 
@@ -349,7 +362,17 @@ namespace meevax::inline kernel
           case 'r': s.characters.emplace_back('\r'); break;
           case 't': s.characters.emplace_back('\t'); break;
           case 'v': s.characters.emplace_back('\v'); break;
-          case 'x': s.characters.emplace_back(from_chars_to<character::int_type, 16>(take_character_until([](auto c) { return c == ';'; }))); break;
+
+          case 'x':
+            if (auto digits = take_token(); take_character() == ';')
+            {
+              s.characters.emplace_back(from_chars_to<character::int_type, 16>(digits));
+              break;
+            }
+            else
+            {
+              throw read_error(make<string>("missing semicolon in hexadecimal escape"), unit);
+            }
 
           case '\n':
           case '\r':
@@ -369,19 +392,6 @@ namespace meevax::inline kernel
       }
 
       throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
-    };
-
-    auto take_token = [this]()
-    {
-      auto token = string();
-
-      while (not is_special_character(peek_character()))
-      {
-        token.characters.emplace_back(fold_case ? take_character().downcase()
-                                                : take_character());
-      }
-
-      return token.utf8();
     };
 
     while (get_ready())
@@ -405,7 +415,7 @@ namespace meevax::inline kernel
         return make<string>(take_quoted());
 
       case '#':  // 0x23
-        switch (auto const c2 = peek_character(1))
+        switch (peek_character(1))
         {
         case '!': // SRFI 22
           take_character(); // #
@@ -420,7 +430,8 @@ namespace meevax::inline kernel
           }
           else
           {
-            take_character_until([](auto c) { return c == '\n'; });
+            while (not peek_character().is_eof() and take_character() != '\n')
+            {}
           }
 
           return read();
@@ -588,7 +599,7 @@ namespace meevax::inline kernel
 
           default:
             throw read_error(make<string>("An unknown literal expression was encountered"),
-                             make<string>(concatenate('#', c2, n)));
+                             make<string>("#s" + n));
           }
 
         case 't':
@@ -616,7 +627,7 @@ namespace meevax::inline kernel
 
           default:
             throw read_error(make<string>("An unknown literal expression was encountered"),
-                             make<string>(concatenate('#', c2, n)));
+                             make<string>("#u" + n));
           }
 
         case 'x':
@@ -683,7 +694,7 @@ namespace meevax::inline kernel
 
           for (auto nest = 1; nest; )
           {
-            switch (auto c1 = take_character())
+            switch (take_character())
             {
             case EOF:
               throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
@@ -747,7 +758,8 @@ namespace meevax::inline kernel
             catch (std::integral_constant<char, '.'> const&)
             {
               let const x = read();
-              take_character_until([](auto c) { return c == ')'; });
+              while (get_ready() and take_character() != ')')
+              {}
               return x;
             }
           };
@@ -772,8 +784,8 @@ namespace meevax::inline kernel
         }
 
       case ';':  // 0x3B
-        take_character();
-        take_character_until([](auto c) { return c == '\n'; });
+        while (not peek_character().is_eof() and take_character() != '\n')
+        {}
         break;
 
       case '`':  // 0x60
