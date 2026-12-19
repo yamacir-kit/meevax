@@ -106,6 +106,8 @@ namespace meevax::inline kernel
 
     auto take_character() -> character;
 
+    auto take_token() -> std::string;
+
     virtual auto cons(object const&, object const&) -> object;
 
     virtual auto source() -> std::istream & = 0;

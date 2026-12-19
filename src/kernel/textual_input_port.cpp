@@ -332,20 +332,7 @@ namespace meevax::inline kernel
       return digits;
     };
 
-    auto take_token = [this]()
-    {
-      auto token = string();
-
-      while (not is_special_character(peek_character()))
-      {
-        token.characters.emplace_back(fold_case ? take_character().downcase()
-                                                : take_character());
-      }
-
-      return token.utf8();
-    };
-
-    auto take_quoted = [&]
+    auto take_quoted = [this]
     {
       auto const quotation_mark = take_character();
 
@@ -550,19 +537,23 @@ namespace meevax::inline kernel
 
         case 'f':
           take_character(); // #
-          take_character(); // f
 
-          switch (auto const n = take_digits(); n.empty() ? 0 : std::stoi(n))
+          if (auto const token = take_token(); token == "f" or token == "false")
           {
-          case 32:
-            return make<f32vector>(read() | as_proper_list);
-
-          case 64:
-            return make<f64vector>(read() | as_proper_list);
-
-          default:
-            take_token();
             return f;
+          }
+          else if (token == "f32" and peek_character() == '(')
+          {
+            return make<f32vector>(read() | as_proper_list);
+          }
+          else if (token == "f64" and peek_character() == '(')
+          {
+            return make<f64vector>(read() | as_proper_list);
+          }
+          else
+          {
+            throw read_error(make<string>("An unknown literal expression was encountered"),
+                             make<string>("#" + token));
           }
 
         case 'i':
@@ -850,5 +841,18 @@ namespace meevax::inline kernel
 
       return c;
     }
+  }
+
+  auto textual_input_port::take_token() -> std::string
+  {
+    auto token = string();
+
+    while (not is_special_character(peek_character()))
+    {
+      token.characters.emplace_back(fold_case ? take_character().downcase()
+                                              : take_character());
+    }
+
+    return token.utf8();
   }
 } // namespace meevax::kernel
