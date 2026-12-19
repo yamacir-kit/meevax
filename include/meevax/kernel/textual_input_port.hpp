@@ -102,7 +102,7 @@ namespace meevax::inline kernel
 
     auto peek_character(std::size_t = 0) -> character;
 
-    auto read(character = {}) -> object;
+    auto read() -> object;
 
     auto take_character() -> character;
 

@@ -318,15 +318,17 @@ namespace meevax::inline kernel
     return x;
   }
 
-  auto textual_input_port::read(character c0) -> object
+  auto textual_input_port::read() -> object
   {
     auto is_digit = [](auto c)
     {
       return std::isdigit(c);
     };
 
-    auto take_quoted = [this](character quotation_mark)
+    auto take_quoted = [this]
     {
+      auto const quotation_mark = take_character();
+
       auto s = string();
 
       for (auto c = take_character(); not c.is_eof(); c = take_character())
@@ -386,9 +388,10 @@ namespace meevax::inline kernel
 
     while (get_ready())
     {
-      switch (auto const c1 = c0 ? c0 : take_character())
+      switch (peek_character())
       {
       case EOF:
+        take_character();
         return eof_object;
 
       case '\t': // 0x09
@@ -397,16 +400,19 @@ namespace meevax::inline kernel
       case '\f': // 0x0C
       case '\r': // 0x0D
       case ' ':  // 0x20
+        take_character();
         break;
 
       case '"':  // 0x22
-        return make<string>(take_quoted(c1));
+        return make<string>(take_quoted());
 
       case '#':  // 0x23
-        switch (auto const c2 = take_character())
+        switch (auto const c2 = peek_character(1))
         {
         case '!': // SRFI 22
-          if (auto token = take_token(c2); token == "!fold-case")
+          take_character(); // #
+
+          if (auto token = take_token(take_character()); token == "!fold-case")
           {
             fold_case = true;
           }
@@ -422,14 +428,19 @@ namespace meevax::inline kernel
           return read();
 
         case ',': // SRFI 10
+          take_character(); // #
+          take_character(); // ,
           return interaction_environment().as<environment>().evaluate(read());
 
         case ';': // SRFI 62
+          take_character(); // #
+          take_character(); // ;
           read(); // Discard an expression.
           return read();
 
         case '"':
-          return make_symbol(take_quoted(c2).utf8());
+          take_character(); // #
+          return make_symbol(take_quoted().utf8());
 
         case '0':
         case '1':
@@ -442,7 +453,9 @@ namespace meevax::inline kernel
         case '8':
         case '9':
           {
-            auto n = take_character_while(is_digit, c2);
+            take_character(); // #
+
+            auto n = take_character_while(is_digit);
 
             switch (auto c = take_character())
             {
@@ -484,29 +497,42 @@ namespace meevax::inline kernel
           }
 
         case 'b':
-          switch (auto c3 = take_character())
+          take_character(); // #
+          take_character(); // b
+
+          switch (peek_character())
           {
           case '#':
+            take_character();
             return make_number(read().external_representation(), 2);
 
           default:
-            return make_number(take_token(c3), 2);
+            return make_number(take_token(take_character()), 2);
           }
 
         case 'd':
-          switch (auto c3 = take_character())
+          take_character(); // #
+          take_character(); // d
+
+          switch (peek_character())
           {
           case '#':
+            take_character();
             return make_number(read().external_representation(), 10);
 
           default:
-            return make_number(take_token(c3), 10);
+            return make_number(take_token(take_character()), 10);
           }
 
         case 'e':
+          take_character(); // #
+          take_character(); // e
           return number::exact(read()); // NOTE: Same as #,(exact (read))
 
         case 'f':
+          take_character(); // #
+          take_character(); // f
+
           switch (std::stoi(take_character_while(is_digit, character('0'))))
           {
           case 32:
@@ -521,23 +547,33 @@ namespace meevax::inline kernel
           }
 
         case 'i':
+          take_character(); // #
+          take_character(); // i
           return number::inexact(read()); // NOTE: Same as #,(inexact (read))
 
         case 'k':
-          take_token(c2);
+          take_character(); // #
+          take_token(take_character());
           return make<continuation>();
 
         case 'o':
-          switch (auto c3 = take_character())
+          take_character(); // #
+          take_character(); // o
+
+          switch (peek_character())
           {
           case '#':
+            take_character();
             return make_number(read().external_representation(), 8);
 
           default:
-            return make_number(take_token(c3), 8);
+            return make_number(take_token(take_character()), 8);
           }
 
         case 's':
+          take_character(); // #
+          take_character(); // s
+
           switch (auto n = take_character_while(is_digit); std::stoi(n))
           {
           case 8:
@@ -554,14 +590,18 @@ namespace meevax::inline kernel
 
           default:
             throw read_error(make<string>("An unknown literal expression was encountered"),
-                             make<string>(concatenate(c1, c2, n)));
+                             make<string>(concatenate('#', c2, n)));
           }
 
         case 't':
-          take_token(c2);
+          take_character(); // #
+          take_token(take_character()); // t
           return t;
 
         case 'u':
+          take_character(); // #
+          take_character(); // u
+
           switch (auto const n = take_character_while(is_digit); std::stoi(n))
           {
           case 8:
@@ -578,23 +618,31 @@ namespace meevax::inline kernel
 
           default:
             throw read_error(make<string>("An unknown literal expression was encountered"),
-                             make<string>(concatenate(c1, c2, n)));
+                             make<string>(concatenate('#', c2, n)));
           }
 
         case 'x':
-          switch (auto c3 = take_character())
+          take_character(); // #
+          take_character(); // x
+
+          switch (peek_character())
           {
           case '#':
+            take_character();
             return make_number(read().external_representation(), 16);
 
           default:
-            return make_number(take_token(c3), 16);
+            return make_number(take_token(take_character()), 16);
           }
 
         case '(':
-          return make<vector>(read(c2) | as_proper_list);
+          take_character(); // #
+          return make<vector>(read() | as_proper_list);
 
         case '\\':
+          take_character(); // #
+          take_character();
+
           if (auto c3 = take_character(); is_special_character(peek_character())) // #\<character>
           {
             return make<character>(c3);
@@ -631,6 +679,9 @@ namespace meevax::inline kernel
           }
 
         case '|': // SRFI 30
+          take_character(); // #
+          take_character(); // |
+
           for (auto nest = 1; nest; )
           {
             switch (auto c1 = take_character())
@@ -670,62 +721,78 @@ namespace meevax::inline kernel
           return read();
 
         default:
-          throw read_error(make<string>("unknown discriminator"), make<character>(c2));
+          take_character(); // #
+          throw read_error(make<string>("unknown discriminator"), make<character>(take_character()));
         }
 
       case '\'': // 0x27
+        take_character();
         return list(make_symbol("quote"), read());
 
       case '(':  // 0x28
-        try
         {
-          let const& x = read();
+          take_character();
 
-          return cons(x, read(c1));
-        }
-        catch (std::integral_constant<char, ')'> const&)
-        {
-          return nullptr;
-        }
-        catch (std::integral_constant<char, '.'> const&)
-        {
-          let const x = read();
-          take_character_until([](auto c) { return c == ')'; });
-          return x;
+          auto read_list = [this](auto const& read_list) -> object
+          {
+            try
+            {
+              let const& x = read();
+
+              return cons(x, read_list(read_list));
+            }
+            catch (std::integral_constant<char, ')'> const&)
+            {
+              return nullptr;
+            }
+            catch (std::integral_constant<char, '.'> const&)
+            {
+              let const x = read();
+              take_character_until([](auto c) { return c == ')'; });
+              return x;
+            }
+          };
+
+          return read_list(read_list);
         }
 
       case ')':  // 0x29
+        take_character();
         throw std::integral_constant<char, ')'>();
 
       case ',':  // 0x2C
-        switch (auto c = take_character())
+        take_character();
+        switch (peek_character())
         {
         case '@':
+          take_character();
           return list(make_symbol("unquote-splicing"), read());
 
         default:
-          return list(make_symbol("unquote"), read(c));
+          return list(make_symbol("unquote"), read());
         }
 
       case ';':  // 0x3B
+        take_character();
         take_character_until([](auto c) { return c == '\n'; });
         break;
 
       case '`':  // 0x60
+        take_character();
         return list(make_symbol("quasiquote"), read());
 
       case '|':  // 0x7C
-        return make_symbol(take_quoted(c1).utf8());
+        return make_symbol(take_quoted().utf8());
 
       case '[':  // 0x5B
       case ']':  // 0x5D
       case '{':  // 0x7B
       case '}':  // 0x7D
         throw read_error(make<string>("left and right square and curly brackets (braces) are reserved for possible future extensions to the language"),
-                         make<character>(c1));
+                         make<character>(take_character()));
 
       default:
-        if (auto && token = take_token(c1); token == ".")
+        if (auto && token = take_token(take_character()); token == ".")
         {
           throw std::integral_constant<char, '.'>();
         }
