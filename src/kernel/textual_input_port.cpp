@@ -371,11 +371,9 @@ namespace meevax::inline kernel
       throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
     };
 
-    auto take_token = [this](character c)
+    auto take_token = [this]()
     {
       auto token = string();
-
-      token.characters.emplace_back(fold_case ? c.downcase() : c);
 
       while (not is_special_character(peek_character()))
       {
@@ -412,7 +410,7 @@ namespace meevax::inline kernel
         case '!': // SRFI 22
           take_character(); // #
 
-          if (auto token = take_token(take_character()); token == "!fold-case")
+          if (auto token = take_token(); token == "!fold-case")
           {
             fold_case = true;
           }
@@ -507,7 +505,7 @@ namespace meevax::inline kernel
             return make_number(read().external_representation(), 2);
 
           default:
-            return make_number(take_token(take_character()), 2);
+            return make_number(take_token(), 2);
           }
 
         case 'd':
@@ -521,7 +519,7 @@ namespace meevax::inline kernel
             return make_number(read().external_representation(), 10);
 
           default:
-            return make_number(take_token(take_character()), 10);
+            return make_number(take_token(), 10);
           }
 
         case 'e':
@@ -542,7 +540,7 @@ namespace meevax::inline kernel
             return make<f64vector>(read() | as_proper_list);
 
           default:
-            take_token(c2);
+            take_token();
             return f;
           }
 
@@ -553,7 +551,7 @@ namespace meevax::inline kernel
 
         case 'k':
           take_character(); // #
-          take_token(take_character());
+          take_token();
           return make<continuation>();
 
         case 'o':
@@ -567,7 +565,7 @@ namespace meevax::inline kernel
             return make_number(read().external_representation(), 8);
 
           default:
-            return make_number(take_token(take_character()), 8);
+            return make_number(take_token(), 8);
           }
 
         case 's':
@@ -595,7 +593,7 @@ namespace meevax::inline kernel
 
         case 't':
           take_character(); // #
-          take_token(take_character()); // t
+          take_token(); // t
           return t;
 
         case 'u':
@@ -632,7 +630,7 @@ namespace meevax::inline kernel
             return make_number(read().external_representation(), 16);
 
           default:
-            return make_number(take_token(take_character()), 16);
+            return make_number(take_token(), 16);
           }
 
         case '(':
@@ -643,13 +641,14 @@ namespace meevax::inline kernel
           take_character(); // #
           take_character();
 
-          if (auto c3 = take_character(); is_special_character(peek_character())) // #\<character>
+          if (is_special_character(peek_character(1))) // #\<character>
           {
-            return make<character>(c3);
+            return make<character>(take_character());
           }
-          else if (c3 == 'x') // #\x<hex scalar value>
+          else if (peek_character() == 'x') // #\x<hex scalar value>
           {
-            return make<character>(from_chars_to<character::int_type, 16>(take_token(character('0'))));
+            take_character(); // x
+            return make<character>(from_chars_to<character::int_type, 16>(take_token()));
           }
           else // #\<character name>
           {
@@ -665,7 +664,7 @@ namespace meevax::inline kernel
               { "tab"      , 0x09 },
             };
 
-            auto name = take_token(c3);
+            auto name = take_token();
 
             if (auto iter = names.find(name); iter != names.end())
             {
@@ -792,7 +791,7 @@ namespace meevax::inline kernel
                          make<character>(take_character()));
 
       default:
-        if (auto && token = take_token(take_character()); token == ".")
+        if (auto && token = take_token(); token == ".")
         {
           throw std::integral_constant<char, '.'>();
         }
