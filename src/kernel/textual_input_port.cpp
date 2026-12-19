@@ -320,9 +320,16 @@ namespace meevax::inline kernel
 
   auto textual_input_port::read() -> object
   {
-    auto is_digit = [](auto c)
+    auto take_digits = [this]()
     {
-      return std::isdigit(c);
+      auto digits = std::string();
+
+      for (auto c = peek_character(); '0' <= c and c <= '9'; c = peek_character())
+      {
+        digits += take_character();
+      }
+
+      return digits;
     };
 
     auto take_token = [this]()
@@ -376,7 +383,10 @@ namespace meevax::inline kernel
 
           case '\n':
           case '\r':
-            take_character_while([](auto c) { return std::isspace(c); });
+            for (auto c = peek_character(); character::is_ascii(c) and std::isspace(c); c = peek_character())
+            {
+              take_character();
+            }
             break;
 
           default:
@@ -464,7 +474,7 @@ namespace meevax::inline kernel
           {
             take_character(); // #
 
-            auto n = take_character_while(is_digit);
+            auto n = take_digits();
 
             switch (auto c = take_character())
             {
@@ -542,7 +552,7 @@ namespace meevax::inline kernel
           take_character(); // #
           take_character(); // f
 
-          switch (std::stoi(take_character_while(is_digit, character('0'))))
+          switch (auto const n = take_digits(); n.empty() ? 0 : std::stoi(n))
           {
           case 32:
             return make<f32vector>(read() | as_proper_list);
@@ -583,7 +593,7 @@ namespace meevax::inline kernel
           take_character(); // #
           take_character(); // s
 
-          switch (auto n = take_character_while(is_digit); std::stoi(n))
+          switch (auto const n = take_digits(); std::stoi(n))
           {
           case 8:
             return make<s8vector>(read() | as_proper_list);
@@ -611,7 +621,7 @@ namespace meevax::inline kernel
           take_character(); // #
           take_character(); // u
 
-          switch (auto const n = take_character_while(is_digit); std::stoi(n))
+          switch (auto const n = take_digits(); std::stoi(n))
           {
           case 8:
             return make<u8vector>(read() | as_proper_list);

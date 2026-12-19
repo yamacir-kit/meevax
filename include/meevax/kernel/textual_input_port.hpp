@@ -106,19 +106,6 @@ namespace meevax::inline kernel
 
     auto take_character() -> character;
 
-    template <typename F>
-    auto take_character_while(F satisfy, character c = {})
-    {
-      auto s = c.utf8();
-
-      while (get_ready() and satisfy(peek_character()))
-      {
-        s += take_character();
-      }
-
-      return s;
-    }
-
     virtual auto cons(object const&, object const&) -> object;
 
     virtual auto source() -> std::istream & = 0;
