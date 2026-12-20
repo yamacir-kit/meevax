@@ -69,9 +69,6 @@ namespace meevax::inline kernel
 
       auto pbackfail(int_type) -> int_type override;
 
-      [[deprecated]]
-      auto sgetc_at(std::size_t) -> int_type;
-
       auto uflow() -> int_type override;
 
       auto underflow() -> int_type override;

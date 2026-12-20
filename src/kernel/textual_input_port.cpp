@@ -90,23 +90,6 @@ namespace meevax::inline kernel
     return c;
   }
 
-  auto textual_input_port::putback_streambuf::sgetc_at(std::size_t char_offset) -> int_type
-  {
-    while (chars.size() <= char_offset)
-    {
-      if (auto i = port.source().get(); i != traits_type::eof())
-      {
-        chars.push_back(traits_type::to_char_type(i));
-      }
-      else
-      {
-        return i;
-      }
-    }
-
-    return traits_type::to_int_type(chars[char_offset]);
-  }
-
   auto textual_input_port::putback_streambuf::uflow() -> int_type
   {
     if (chars.empty())
