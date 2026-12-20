@@ -562,44 +562,7 @@ namespace meevax::inline kernel
           return make<vector>(read() | as_proper_list);
 
         case '\\':
-          take_character_from(istream); // #
-          take_character_from(istream);
-
-          if (is_special_character(peek_character_from(istream, 1))) // #\<character>
-          {
-            return make<character>(take_character_from(istream));
-          }
-          else if (peek_character_from(istream) == 'x') // #\x<hex scalar value>
-          {
-            take_character_from(istream); // x
-            return make<character>(from_chars_to<character::int_type, 16>(take_token_from(istream)));
-          }
-          else // #\<character name>
-          {
-            std::unordered_map<std::string, character::int_type> static const names {
-              { "alarm"    , 0x07 },
-              { "backspace", 0x08 },
-              { "delete"   , 0x7F },
-              { "escape"   , 0x1B },
-              { "newline"  , 0x0A },
-              { "null"     , 0x00 },
-              { "return"   , 0x0D },
-              { "space"    , 0x20 },
-              { "tab"      , 0x09 },
-            };
-
-            auto name = take_token_from(istream);
-
-            if (auto iter = names.find(name); iter != names.end())
-            {
-              return make<character>(iter->second);
-            }
-            else
-            {
-              throw read_error(make<string>("unknown character name"),
-                               make<string>("\\#" + name));
-            }
-          }
+          return read<character>();
 
         case '|': // SRFI 30
           take_character_from(istream); // #

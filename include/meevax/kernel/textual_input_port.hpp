@@ -18,6 +18,7 @@
 #define INCLUDED_MEEVAX_KERNEL_TEXTUAL_INPUT_PORT_HPP
 
 #include <deque>
+#include <meevax/kernel/collector.hpp>
 #include <meevax/kernel/input_port.hpp>
 #include <meevax/kernel/textual_context.hpp>
 #include <meevax/kernel/textual_port.hpp>
@@ -97,6 +98,14 @@ namespace meevax::inline kernel
     auto peek() -> object;
 
     auto read() -> object;
+
+    template <typename T>
+    auto read() -> object
+    {
+      auto datum = T();
+      istream >> datum;
+      return make<T>(std::move(datum));
+    }
 
     virtual auto cons(object const&, object const&) -> object;
 

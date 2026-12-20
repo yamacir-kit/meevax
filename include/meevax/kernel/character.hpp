@@ -223,6 +223,8 @@ namespace meevax::inline kernel
     }
   };
 
+  auto operator >>(std::istream &, character &) -> std::istream &; // read
+
   auto operator <<(std::ostream &, character const&) -> std::ostream &; // write
 } // namespace meevax::kernel
 
