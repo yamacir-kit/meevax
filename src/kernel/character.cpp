@@ -28,7 +28,7 @@ namespace meevax::inline kernel
 
     if (codepoint <= 0x7F)
     {
-      chars[0] = (codepoint & 0x7F);
+      return std::string(1, codepoint & 0x7F);
     }
     else if (codepoint <= 0x7FF)
     {

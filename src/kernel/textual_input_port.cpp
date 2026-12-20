@@ -109,19 +109,21 @@ namespace meevax::inline kernel
 
   auto textual_input_port::putback_streambuf::uflow() -> int_type
   {
-    auto c = underflow();
-
-    if (c != traits_type::eof())
+    if (chars.empty())
     {
-      chars.pop_front();
+      return port.source().get();
     }
-
-    return c;
+    else
+    {
+      auto const c = traits_type::to_int_type(chars.front());
+      chars.pop_front();
+      return c;
+    }
   }
 
   auto textual_input_port::putback_streambuf::underflow() -> int_type
   {
-    return sgetc_at(0);
+    return chars.empty() ? port.source().peek() : traits_type::to_int_type(chars.front());
   }
 
   struct datum_label
@@ -232,75 +234,34 @@ namespace meevax::inline kernel
 
   auto textual_input_port::peek_character(std::size_t character_offset) -> character
   {
-    auto decode = [this](std::size_t char_offset) -> character
+    auto chars = std::string();
+
+    auto result = character();
+
+    auto const rdstate = istream.rdstate();
+
+    do
     {
-      struct rule
+      if (result = take_character(); result.is_eof())
       {
-        struct char_range
-        {
-          int min, max;
-
-          auto constexpr contains(int c) const -> bool
-          {
-            return min <= c and c <= max;
-          }
-        };
-
-        char_range char_ranges[4];
-
-        int width;
-      };
-
-      rule constexpr rules[] = { // Unicode Standard, Table 3-7 (multibyte sequences).
-        { { { 0xC2, 0xDF}, { 0x80, 0xBF },  {            }, {            } }, 2 },
-        { { { 0xE0, 0xE0}, { 0xA0, 0xBF },  { 0x80, 0xBF }, {            } }, 3 },
-        { { { 0xE1, 0xEC}, { 0x80, 0xBF },  { 0x80, 0xBF }, {            } }, 3 },
-        { { { 0xED, 0xED}, { 0x80, 0x9F },  { 0x80, 0xBF }, {            } }, 3 },
-        { { { 0xEE, 0xEF}, { 0x80, 0xBF },  { 0x80, 0xBF }, {            } }, 3 },
-        { { { 0xF0, 0xF0}, { 0x90, 0xBF },  { 0x80, 0xBF }, { 0x80, 0xBF } }, 4 },
-        { { { 0xF1, 0xF3}, { 0x80, 0xBF },  { 0x80, 0xBF }, { 0x80, 0xBF } }, 4 },
-        { { { 0xF4, 0xF4}, { 0x80, 0x8F },  { 0x80, 0xBF }, { 0x80, 0xBF } }, 4 },
-      };
-
-      if (auto const c_1 = streambuf.sgetc_at(char_offset); character::is_eof(c_1) or character::is_ascii(c_1))
-      {
-        return character(c_1);
-      }
-      else if (auto const row = std::ranges::find_if(rules, [c_1](rule const& r) { return r.char_ranges[0].contains(c_1); }); row != std::end(rules))
-      {
-        auto codepoint = c_1 & (0x7F >> row->width);
-
-        for (auto i = 1; i < row->width; ++i)
-        {
-          if (auto const c_i = streambuf.sgetc_at(char_offset + i); row->char_ranges[i].contains(c_i))
-          {
-            codepoint = (codepoint << 6) | (c_i & 0x3F);
-          }
-          else
-          {
-            throw read_error(make<string>("invalid UTF-8 character"), unit);
-          }
-        }
-
-        return character(codepoint);
+        istream.clear(rdstate | (istream.rdstate() & std::ios::badbit));
       }
       else
       {
-        throw read_error(make<string>("invalid UTF-8 character"), unit);
-      }
-    };
-
-    for (auto char_offset = std::size_t(); true; --character_offset)
-    {
-      if (auto const c = decode(char_offset); character_offset == 0 or c.is_eof())
-      {
-        return c;
-      }
-      else
-      {
-        char_offset += c.size();
+        chars += result.utf8();
       }
     }
+    while (not result.is_eof() and character_offset--);
+
+    for (auto c : chars | std::views::reverse)
+    {
+      if (not istream.putback(c))
+      {
+        throw read_error(make<string>("failed to putback UTF-8 character"), unit);
+      }
+    }
+
+    return result;
   }
 
   auto concatenate(auto&&... xs)
@@ -824,22 +785,54 @@ namespace meevax::inline kernel
 
   auto textual_input_port::take_character() -> character
   {
-    if (not istream.good())
+    /*
+       Unicode Standard, Table 3-7. Well-Formed UTF-8 Byte Sequences.
+    */
+    if (auto const c_1 = istream.get(); not (character::is_eof(c_1) or character::is_ascii(c_1) or (0xC2 <= c_1 and c_1 <= 0xF4)))
     {
-      return character(istream.get());
+      throw read_error(make<string>("ill-formed UTF-8 byte sequence"), unit);
     }
-    else if (auto const c = peek_character(); c.is_eof())
+    else if (character::is_eof(c_1) or character::is_ascii(c_1))
     {
-      return character(istream.get());
+      return character(c_1);
+    }
+    else if (auto const c_2 = istream.get();
+             not ((0xC2 <= c_1 and c_1 <= 0xDF and 0x80 <= c_2 and c_2 <= 0xBF) or
+                  (                c_1 == 0xE0 and 0xA0 <= c_2 and c_2 <= 0xBF) or
+                  (0xE1 <= c_1 and c_1 <= 0xEC and 0x80 <= c_2 and c_2 <= 0xBF) or
+                  (                c_1 == 0xED and 0x80 <= c_2 and c_2 <= 0x9F) or
+                  (0xEE <= c_1 and c_1 <= 0xEF and 0x80 <= c_2 and c_2 <= 0xBF) or
+                  (                c_1 == 0xF0 and 0x90 <= c_2 and c_2 <= 0xBF) or
+                  (0xF1 <= c_1 and c_1 <= 0xF3 and 0x80 <= c_2 and c_2 <= 0xBF) or
+                  (                c_1 == 0xF4 and 0x80 <= c_2 and c_2 <= 0x8F)))
+    {
+      throw read_error(make<string>("ill-formed UTF-8 byte sequence"), unit);
+    }
+    else if (c_1 <= 0xDF)
+    {
+      return character((c_1 & 0x1F) << 6 |
+                       (c_2 & 0x3F));
+    }
+    else if (auto const c_3 = istream.get(); not (0x80 <= c_3 and c_3 <= 0xBF))
+    {
+      throw read_error(make<string>("ill-formed UTF-8 byte sequence"), unit);
+    }
+    else if (c_1 <= 0xEF)
+    {
+      return character((c_1 & 0x0F) << 12 |
+                       (c_2 & 0x3F) <<  6 |
+                       (c_3 & 0x3F));
+    }
+    else if (auto const c_4 = istream.get(); not (0x80 <= c_4 and c_4 <= 0xBF))
+    {
+      throw read_error(make<string>("ill-formed UTF-8 byte sequence"), unit);
     }
     else
     {
-      for (auto n = c.size(); n != 0; --n)
-      {
-        istream.get();
-      }
-
-      return c;
+      return character((c_1 & 0x07) << 18 |
+                       (c_2 & 0x3F) << 12 |
+                       (c_3 & 0x3F) <<  6 |
+                       (c_4 & 0x3F));
     }
   }
 
