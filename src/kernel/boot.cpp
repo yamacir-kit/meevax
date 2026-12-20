@@ -44,9 +44,7 @@
 #include <meevax/kernel/output_string_port.hpp>
 #include <meevax/kernel/procedure.hpp>
 #include <meevax/kernel/proper_list.hpp>
-#include <meevax/kernel/standard_error_port.hpp>
-#include <meevax/kernel/standard_input_port.hpp>
-#include <meevax/kernel/standard_output_port.hpp>
+#include <meevax/kernel/standard_port.hpp>
 #include <meevax/kernel/system.hpp>
 #include <meevax/kernel/transformer.hpp>
 #include <meevax/kernel/vector.hpp>
@@ -313,9 +311,9 @@ namespace meevax::inline kernel
       { "textual-port?",                 [](let const& xs) { return make<bool>(car(xs).is_also<textual_port>()); } },
       { "port?",                         [](let const& xs) { return make<bool>(car(xs).is_also<port>()); } },
       { "open?",                         [](let const& xs) { return make<bool>(car(xs).as<port>().is_open()); } },
-      { "standard-input-port",           [](let const&   ) { return make<standard_input_port>(); } },
-      { "standard-output-port",          [](let const&   ) { return make<standard_output_port>(); } },
-      { "standard-error-port",           [](let const&   ) { return make<standard_error_port>(); } },
+      { "standard-input-port",           [](let const&   ) { return standard_port<0>(); } },
+      { "standard-output-port",          [](let const&   ) { return standard_port<1>(); } },
+      { "standard-error-port",           [](let const&   ) { return standard_port<2>(); } },
       { "open-input-file",               [](let const& xs) { return make<input_file_port>(car(xs).as<string>().utf8()); } },
       { "open-output-file",              [](let const& xs) { return make<output_file_port>(car(xs).as<string>().utf8()); } },
       { "open-binary-input-file",        [](let const& xs) { return make<binary_input_file_port>(car(xs).as<string>().utf8()); } },

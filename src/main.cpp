@@ -18,7 +18,7 @@
 #include <meevax/kernel/configuration.hpp>
 #include <meevax/kernel/input_string_port.hpp>
 #include <meevax/kernel/library.hpp>
-#include <meevax/kernel/standard_input_port.hpp>
+#include <meevax/kernel/standard_port.hpp>
 
 auto main(int const argc, char const* const* const argv) -> int
 {
@@ -56,11 +56,11 @@ auto main(int const argc, char const* const* const argv) -> int
                 "(scheme time)"
                 "(scheme write))"_r);
 
-      while (not standard_input_port().at_end_of_file())
+      for (auto & input = standard_port<0>().as<textual_input_port>(); not input.at_end_of_file(); )
       {
         try
         {
-          std::cout << "> " << interaction_environment().as<environment>().evaluate(standard_input_port().read()) << std::endl;
+          std::cout << "> " << interaction_environment().as<environment>().evaluate(input.read()) << std::endl;
         }
         catch (error const& error)
         {

@@ -14,25 +14,15 @@
    limitations under the License.
 */
 
-#include <meevax/kernel/standard_error_port.hpp>
+#ifndef INCLUDED_MEEVAX_KERNEL_STANDARD_PORT_HPP
+#define INCLUDED_MEEVAX_KERNEL_STANDARD_PORT_HPP
+
+#include <meevax/kernel/object.hpp>
 
 namespace meevax::inline kernel
 {
-  auto standard_error_port::close() -> void
-  {}
-
-  auto standard_error_port::is_open() const -> bool
-  {
-    return true;
-  }
-
-  standard_error_port::operator std::ostream &()
-  {
-    return std::cerr;
-  }
-
-  auto operator <<(std::ostream & output, standard_error_port const&) -> std::ostream &
-  {
-    return output << magenta("#,(") << blue("standard-error") << magenta(")");
-  }
+  template <int N>
+  auto standard_port() -> object const&;
 } // namespace meevax::kernel
+
+#endif // INCLUDED_MEEVAX_KERNEL_STANDARD_PORT_HPP
