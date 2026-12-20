@@ -82,8 +82,6 @@ namespace meevax::inline kernel
 
     std::unordered_map<std::string, object> datum_labels;
 
-    bool fold_case = false;
-
     auto at_end_of_file() const -> bool;
 
     auto begin() -> iterator;
@@ -120,6 +118,8 @@ namespace meevax::inline kernel
 
   auto operator !=(textual_input_port::iterator const&,
                    textual_input_port::iterator const&) -> bool;
+
+  auto case_folding_for(std::istream &) -> long &;
 
   constexpr auto is_special_character(character::int_type c)
   {

@@ -419,11 +419,11 @@ namespace meevax::inline kernel
 
           if (auto token = take_token(); token == "!fold-case")
           {
-            fold_case = true;
+            case_folding_for(istream) = true;
           }
           else if (token == "!no-fold-case")
           {
-            fold_case = false;
+            case_folding_for(istream) = false;
           }
           else
           {
@@ -847,12 +847,19 @@ namespace meevax::inline kernel
   {
     auto token = string();
 
-    while (not is_special_character(peek_character()))
+    for (auto const fold_case = case_folding_for(istream); not is_special_character(peek_character()); )
     {
       token.characters.emplace_back(fold_case ? take_character().downcase()
                                               : take_character());
     }
 
     return token.utf8();
+  }
+
+  auto case_folding_for(std::istream & is) -> long &
+  {
+    auto static const index = std::ios_base::xalloc();
+
+    return is.iword(index);
   }
 } // namespace meevax::kernel
