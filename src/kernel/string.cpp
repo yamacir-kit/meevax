@@ -15,18 +15,18 @@
 */
 
 #include <meevax/kernel/error.hpp>
-#include <meevax/kernel/input_string_port.hpp>
 #include <meevax/kernel/list.hpp>
 #include <meevax/kernel/proper_list.hpp>
 #include <meevax/kernel/string.hpp>
+#include <meevax/kernel/textual_input_port.hpp>
 
 namespace meevax::inline kernel
 {
   string::string(std::string const& s)
   {
-    if (auto input = input_string_port(s); input.get_ready())
+    if (auto input = std::istringstream(s))
     {
-      for (auto c = input.take_character(); not c.is_eof(); c = input.take_character())
+      for (auto c = take_character_from(input); not c.is_eof(); c = take_character_from(input))
       {
         characters.push_back(c);
       }

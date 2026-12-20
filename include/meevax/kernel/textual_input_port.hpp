@@ -96,11 +96,7 @@ namespace meevax::inline kernel
 
     auto peek() -> object;
 
-    auto peek_character(std::size_t = 0) -> character;
-
     auto read() -> object;
-
-    auto take_character() -> character;
 
     auto take_token() -> std::string;
 
@@ -116,6 +112,10 @@ namespace meevax::inline kernel
 
   auto operator !=(textual_input_port::iterator const&,
                    textual_input_port::iterator const&) -> bool;
+
+  auto peek_character_from(std::istream &, std::size_t = 0) -> character;
+
+  auto take_character_from(std::istream &) -> character;
 
   auto case_folding_for(std::istream &) -> long &;
 
