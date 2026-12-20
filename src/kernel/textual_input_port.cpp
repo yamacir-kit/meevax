@@ -270,7 +270,7 @@ namespace meevax::inline kernel
           case 'v': s.characters.emplace_back('\v'); break;
 
           case 'x':
-            if (auto digits = take_token(); take_character_from(istream) == ';')
+            if (auto digits = take_token_from(istream); take_character_from(istream) == ';')
             {
               s.characters.emplace_back(from_chars_to<character::int_type, 16>(digits));
               break;
@@ -329,7 +329,7 @@ namespace meevax::inline kernel
         case '!': // SRFI 22
           take_character_from(istream); // #
 
-          if (auto token = take_token(); token == "!fold-case")
+          if (auto token = take_token_from(istream); token == "!fold-case")
           {
             case_folding_for(istream) = true;
           }
@@ -425,7 +425,7 @@ namespace meevax::inline kernel
             return make_number(read().external_representation(), 2);
 
           default:
-            return make_number(take_token(), 2);
+            return make_number(take_token_from(istream), 2);
           }
 
         case 'd':
@@ -439,7 +439,7 @@ namespace meevax::inline kernel
             return make_number(read().external_representation(), 10);
 
           default:
-            return make_number(take_token(), 10);
+            return make_number(take_token_from(istream), 10);
           }
 
         case 'e':
@@ -450,7 +450,7 @@ namespace meevax::inline kernel
         case 'f':
           take_character_from(istream); // #
 
-          if (auto const token = take_token(); token == "f" or token == "false")
+          if (auto const token = take_token_from(istream); token == "f" or token == "false")
           {
             return f;
           }
@@ -475,7 +475,7 @@ namespace meevax::inline kernel
 
         case 'k':
           take_character_from(istream); // #
-          take_token();
+          take_token_from(istream);
           return make<continuation>();
 
         case 'o':
@@ -489,7 +489,7 @@ namespace meevax::inline kernel
             return make_number(read().external_representation(), 8);
 
           default:
-            return make_number(take_token(), 8);
+            return make_number(take_token_from(istream), 8);
           }
 
         case 's':
@@ -517,7 +517,7 @@ namespace meevax::inline kernel
 
         case 't':
           take_character_from(istream); // #
-          take_token(); // t
+          take_token_from(istream); // t
           return t;
 
         case 'u':
@@ -554,7 +554,7 @@ namespace meevax::inline kernel
             return make_number(read().external_representation(), 16);
 
           default:
-            return make_number(take_token(), 16);
+            return make_number(take_token_from(istream), 16);
           }
 
         case '(':
@@ -572,7 +572,7 @@ namespace meevax::inline kernel
           else if (peek_character_from(istream) == 'x') // #\x<hex scalar value>
           {
             take_character_from(istream); // x
-            return make<character>(from_chars_to<character::int_type, 16>(take_token()));
+            return make<character>(from_chars_to<character::int_type, 16>(take_token_from(istream)));
           }
           else // #\<character name>
           {
@@ -588,7 +588,7 @@ namespace meevax::inline kernel
               { "tab"      , 0x09 },
             };
 
-            auto name = take_token();
+            auto name = take_token_from(istream);
 
             if (auto iter = names.find(name); iter != names.end())
             {
@@ -718,7 +718,7 @@ namespace meevax::inline kernel
                          make<character>(take_character_from(istream)));
 
       default:
-        if (auto && token = take_token(); token == ".")
+        if (auto && token = take_token_from(istream); token == ".")
         {
           throw std::integral_constant<char, '.'>();
         }
@@ -821,7 +821,7 @@ namespace meevax::inline kernel
     }
   }
 
-  auto textual_input_port::take_token() -> std::string
+  auto take_token_from(std::istream & istream) -> std::string
   {
     auto token = string();
 

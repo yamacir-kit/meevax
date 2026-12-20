@@ -98,8 +98,6 @@ namespace meevax::inline kernel
 
     auto read() -> object;
 
-    auto take_token() -> std::string;
-
     virtual auto cons(object const&, object const&) -> object;
 
     virtual auto source() -> std::istream & = 0;
@@ -117,9 +115,11 @@ namespace meevax::inline kernel
 
   auto take_character_from(std::istream &) -> character;
 
+  auto take_token_from(std::istream &) -> std::string;
+
   auto case_folding_for(std::istream &) -> long &;
 
-  constexpr auto is_special_character(character::int_type c)
+  auto constexpr is_special_character(character::int_type c)
   {
     auto one_of = [c](auto... xs) constexpr
     {
