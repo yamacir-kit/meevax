@@ -623,11 +623,11 @@ namespace meevax::inline kernel
         {
           throw std::integral_constant<char, '.'>();
         }
-        else try
+        else if (let const& x = string_to_number(token, 10); x != f)
         {
-          return make_number(token, 10);
+          return x;
         }
-        catch (std::invalid_argument const&)
+        else
         {
           return make_symbol(token);
         }

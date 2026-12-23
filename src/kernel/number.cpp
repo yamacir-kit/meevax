@@ -15,6 +15,7 @@
 */
 
 #include <charconv>
+#include <meevax/kernel/boolean.hpp>
 #include <meevax/kernel/error.hpp>
 #include <meevax/kernel/ghost.hpp>
 #include <meevax/kernel/number.hpp>
@@ -491,6 +492,18 @@ namespace meevax::inline kernel
     catch (std::invalid_argument const&)
     {
       throw std::invalid_argument("not a number");
+    }
+  }
+
+  auto string_to_number(std::string const& token, int radix) -> object
+  {
+    try
+    {
+      return make_complex(token, radix);
+    }
+    catch (std::invalid_argument const&)
+    {
+      return f;
     }
   }
 

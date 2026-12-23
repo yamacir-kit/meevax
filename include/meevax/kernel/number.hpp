@@ -312,6 +312,8 @@ inline namespace kernel
 
   auto make_number(std::string const&, int = 10) -> object;
 
+  auto string_to_number(std::string const&, int = 10) -> object;
+
   inline auto inexact_equals = []<typename T, typename U>(T const& x, U const& y)
   {
     if constexpr (std::is_floating_point_v<T> and std::is_floating_point_v<U>)
