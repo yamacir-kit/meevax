@@ -20,6 +20,7 @@
 #include <deque>
 #include <meevax/kernel/collector.hpp>
 #include <meevax/kernel/input_port.hpp>
+#include <meevax/kernel/string.hpp>
 #include <meevax/kernel/textual_context.hpp>
 #include <meevax/kernel/textual_port.hpp>
 
@@ -125,6 +126,8 @@ namespace meevax::inline kernel
   auto take_character_from(std::istream &) -> character;
 
   auto take_token_from(std::istream &) -> std::string;
+
+  auto take_string_from(std::istream &) -> string;
 
   auto case_folding_for(std::istream &) -> long &;
 

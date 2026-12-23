@@ -20,7 +20,6 @@
 #include <meevax/kernel/eof.hpp>
 #include <meevax/kernel/homogeneous_vector.hpp>
 #include <meevax/kernel/interaction_environment.hpp>
-#include <meevax/kernel/string.hpp>
 #include <meevax/kernel/symbol.hpp>
 #include <meevax/kernel/textual_input_port.hpp>
 #include <meevax/kernel/vector.hpp>
@@ -244,65 +243,6 @@ namespace meevax::inline kernel
       return digits;
     };
 
-    auto take_quoted = [this]
-    {
-      auto const quotation_mark = take_character_from(istream);
-
-      auto s = string();
-
-      for (auto c = take_character_from(istream); not c.is_eof(); c = take_character_from(istream))
-      {
-        if (c == quotation_mark)
-        {
-          return s;
-        }
-        else switch (c)
-        {
-        case '\\':
-          switch (auto const c = take_character_from(istream); c)
-          {
-          case 'a': s.characters.emplace_back('\a'); break;
-          case 'b': s.characters.emplace_back('\b'); break;
-          case 'f': s.characters.emplace_back('\f'); break;
-          case 'n': s.characters.emplace_back('\n'); break;
-          case 'r': s.characters.emplace_back('\r'); break;
-          case 't': s.characters.emplace_back('\t'); break;
-          case 'v': s.characters.emplace_back('\v'); break;
-
-          case 'x':
-            if (auto digits = take_token_from(istream); take_character_from(istream) == ';')
-            {
-              s.characters.emplace_back(from_chars_to<character::int_type, 16>(digits));
-              break;
-            }
-            else
-            {
-              throw read_error(make<string>("missing semicolon in hexadecimal escape"), unit);
-            }
-
-          case '\n':
-          case '\r':
-            for (auto c = peek_character_from(istream); character::is_ascii(c) and std::isspace(c); c = peek_character_from(istream))
-            {
-              take_character_from(istream);
-            }
-            break;
-
-          default:
-            s.characters.emplace_back(c);
-            break;
-          }
-          break;
-
-        default:
-          s.characters.emplace_back(c);
-          break;
-        }
-      }
-
-      throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
-    };
-
     while (get_ready())
     {
       switch (peek_character_from(istream))
@@ -321,7 +261,7 @@ namespace meevax::inline kernel
         break;
 
       case '"':  // 0x22
-        return make<string>(take_quoted());
+        return make<string>(take_string_from(istream));
 
       case '#':  // 0x23
         switch (peek_character_from(istream, 1))
@@ -358,7 +298,7 @@ namespace meevax::inline kernel
 
         case '"':
           take_character_from(istream); // #
-          return make_symbol(take_quoted().utf8());
+          return make_symbol(take_string_from(istream).utf8());
 
         case '0':
         case '1':
@@ -671,7 +611,7 @@ namespace meevax::inline kernel
         return list(make_symbol("quasiquote"), read());
 
       case '|':  // 0x7C
-        return make_symbol(take_quoted().utf8());
+        return make_symbol(take_string_from(istream).utf8());
 
       case '[':  // 0x5B
       case ']':  // 0x5D
@@ -795,6 +735,65 @@ namespace meevax::inline kernel
     }
 
     return token.utf8();
+  }
+
+  auto take_string_from(std::istream & istream) -> string
+  {
+    auto const quotation_mark = take_character_from(istream);
+
+    auto s = string();
+
+    for (auto c = take_character_from(istream); not c.is_eof(); c = take_character_from(istream))
+    {
+      if (c == quotation_mark)
+      {
+        return s;
+      }
+      else switch (c)
+      {
+      case '\\':
+        switch (auto const c = take_character_from(istream); c)
+        {
+        case 'a': s.characters.emplace_back('\a'); break;
+        case 'b': s.characters.emplace_back('\b'); break;
+        case 'f': s.characters.emplace_back('\f'); break;
+        case 'n': s.characters.emplace_back('\n'); break;
+        case 'r': s.characters.emplace_back('\r'); break;
+        case 't': s.characters.emplace_back('\t'); break;
+        case 'v': s.characters.emplace_back('\v'); break;
+
+        case 'x':
+          if (auto digits = take_token_from(istream); take_character_from(istream) == ';')
+          {
+            s.characters.emplace_back(from_chars_to<character::int_type, 16>(digits));
+            break;
+          }
+          else
+          {
+            throw read_error(make<string>("missing semicolon in hexadecimal escape"), unit);
+          }
+
+        case '\n':
+        case '\r':
+          for (auto c = peek_character_from(istream); character::is_ascii(c) and std::isspace(c); c = peek_character_from(istream))
+          {
+            take_character_from(istream);
+          }
+          break;
+
+        default:
+          s.characters.emplace_back(c);
+          break;
+        }
+        break;
+
+      default:
+        s.characters.emplace_back(c);
+        break;
+      }
+    }
+
+    throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
   }
 
   auto case_folding_for(std::istream & is) -> long &
