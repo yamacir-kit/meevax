@@ -52,6 +52,19 @@ namespace meevax::inline kernel
   auto operator > (string const& a, string const& b) -> bool { return a.characters >  b.characters; }
   auto operator >=(string const& a, string const& b) -> bool { return a.characters >= b.characters; }
 
+  auto operator >>(std::istream & is, string & datum) -> std::istream &
+  {
+    if (peek_character_from(is) != '"')
+    {
+      throw read_error(make<string>("not a string literal"), unit);
+    }
+    else
+    {
+      datum = take_string_from(is);
+      return is;
+    }
+  }
+
   auto operator <<(std::ostream & os, string const& datum) -> std::ostream &
   {
     auto put = [&](character const& c) -> decltype(auto)

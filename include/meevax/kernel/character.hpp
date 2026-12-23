@@ -223,9 +223,9 @@ namespace meevax::inline kernel
     }
   };
 
-  auto operator >>(std::istream &, character &) -> std::istream &; // read
+  auto operator >>(std::istream &, character &) -> std::istream &;
 
-  auto operator <<(std::ostream &, character const&) -> std::ostream &; // write
+  auto operator <<(std::ostream &, character const&) -> std::ostream &;
 } // namespace meevax::kernel
 
 #endif // INCLUDED_MEEVAX_KERNEL_CHARACTER_HPP

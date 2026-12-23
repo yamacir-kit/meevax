@@ -261,7 +261,7 @@ namespace meevax::inline kernel
         break;
 
       case '"':  // 0x22
-        return make<string>(take_string_from(istream));
+        return read<string>();
 
       case '#':  // 0x23
         switch (peek_character_from(istream, 1))
@@ -763,15 +763,23 @@ namespace meevax::inline kernel
         case 'v': s.characters.emplace_back('\v'); break;
 
         case 'x':
-          if (auto digits = take_token_from(istream); take_character_from(istream) == ';')
+          for (auto digits = std::string(); ; )
           {
-            s.characters.emplace_back(from_chars_to<character::int_type, 16>(digits));
-            break;
+            if (auto const c = take_character_from(istream); character::is_ascii(c) and std::isxdigit(c))
+            {
+              digits += c;
+            }
+            else if (c == ';')
+            {
+              s.characters.emplace_back(from_chars_to<character::int_type, 16>(digits));
+              break;
+            }
+            else
+            {
+              throw read_error(make<string>("expected ';' after hexadecimal escape"), c.is_eof() ? eof_object : make<character>(c));
+            }
           }
-          else
-          {
-            throw read_error(make<string>("missing semicolon in hexadecimal escape"), unit);
-          }
+          break;
 
         case '\n':
         case '\r':
@@ -793,7 +801,7 @@ namespace meevax::inline kernel
       }
     }
 
-    throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
+    throw read_error(make<string>(concatenate("expected closing '", quotation_mark.utf8(), "'")), eof_object);
   }
 
   auto case_folding_for(std::istream & is) -> long &

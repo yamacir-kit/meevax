@@ -54,6 +54,8 @@ namespace meevax::inline kernel
   auto operator > (string const&, string const&) -> bool;
   auto operator >=(string const&, string const&) -> bool;
 
+  auto operator >>(std::istream &, string &) -> std::istream &;
+
   auto operator <<(std::ostream &, string const&) -> std::ostream &;
 } // namespace meevax::kernel
 
