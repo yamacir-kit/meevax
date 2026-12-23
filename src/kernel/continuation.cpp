@@ -15,12 +15,28 @@
 */
 
 #include <meevax/kernel/continuation.hpp>
+#include <meevax/kernel/error.hpp>
+#include <meevax/kernel/textual_input_port.hpp>
 
 namespace meevax::inline kernel
 {
   auto operator ==(continuation const&, continuation const&) -> bool
   {
     return true;
+  }
+
+  auto operator >>(std::istream & is, continuation &) -> std::istream &
+  {
+    if (take_character_from(is) != '#' or
+        take_character_from(is) != 'k' or
+        not is_special_character(peek_character_from(is)))
+    {
+      throw read_error(make<string>("not a continuation literal"), unit);
+    }
+    else
+    {
+      return is;
+    }
   }
 
   auto operator <<(std::ostream & os, continuation const&) -> std::ostream &

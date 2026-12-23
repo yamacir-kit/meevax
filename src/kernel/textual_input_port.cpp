@@ -414,9 +414,7 @@ namespace meevax::inline kernel
           return number::inexact(read()); // NOTE: Same as #,(inexact (read))
 
         case 'k':
-          take_character_from(istream); // #
-          take_token_from(istream);
-          return make<continuation>();
+          return read<continuation>();
 
         case 'o':
           take_character_from(istream); // #
