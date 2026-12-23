@@ -358,48 +358,17 @@ namespace meevax::inline kernel
     return apply_to<real_numbers>(f, x, y);
   }
 
-  auto make_integer(std::string const& literal, int radix) -> object
+  auto make_rational(std::string const& token, int radix) -> object
   {
-    auto value = widen_integer(0);
+    auto value = small_integer();
 
-    if (auto result = std::from_chars(literal.data(), literal.data() + literal.size(), value, radix); result.ec == std::errc())
+    if (auto const [p, ec] = std::from_chars(token.data(), token.data() + token.size(), value, radix); p == token.data() + token.size() and ec != std::errc::invalid_argument)
     {
-      if (result.ptr != literal.data() + literal.size())
-      {
-        throw std::invalid_argument("not an integer");
-      }
-      else if (std::numeric_limits<small_integer>::min() <= value and value <= std::numeric_limits<small_integer>::max())
-      {
-        return make<small_integer>(static_cast<small_integer>(value));
-      }
-      else
-      {
-        return make<large_integer>(literal, radix);
-      }
+      return ec == std::errc() ? make<small_integer>(value) : make<large_integer>(token, radix);
     }
     else
     {
-      switch (result.ec)
-      {
-      case std::errc::result_out_of_range:
-        return make<large_integer>(literal, radix);
-
-      default:
-      case std::errc::invalid_argument:
-        throw std::invalid_argument("not an integer");
-      }
-    }
-  }
-
-  auto make_rational(std::string const& literal, int radix) -> object
-  {
-    try
-    {
-      return make_integer(literal, radix);
-    }
-    catch (std::invalid_argument const&)
-    {
-      return make<ratio>(literal, radix);
+      return make<ratio>(token, radix);
     }
   }
 
