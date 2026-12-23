@@ -310,8 +310,6 @@ inline namespace kernel
 
   auto make_complex(std::string const&, int = 10) -> object;
 
-  auto make_number(std::string const&, int = 10) -> object;
-
   auto string_to_number(std::string const&, int = 10) -> object;
 
   inline auto inexact_equals = []<typename T, typename U>(T const& x, U const& y)

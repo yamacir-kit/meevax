@@ -483,18 +483,6 @@ namespace meevax::inline kernel
     }
   }
 
-  auto make_number(std::string const& literal, int radix) -> object
-  {
-    try
-    {
-      return make_complex(literal, radix);
-    }
-    catch (std::invalid_argument const&)
-    {
-      throw std::invalid_argument("not a number");
-    }
-  }
-
   auto string_to_number(std::string const& token, int radix) -> object
   {
     try
