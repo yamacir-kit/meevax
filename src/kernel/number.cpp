@@ -364,7 +364,16 @@ namespace meevax::inline kernel
 
     if (auto const [p, ec] = std::from_chars(token.data(), token.data() + token.size(), value, radix); p == token.data() + token.size() and ec != std::errc::invalid_argument)
     {
-      return ec == std::errc() ? make<small_integer>(value) : make<large_integer>(token, radix);
+      if (ec == std::errc())
+      {
+        return make<small_integer>(value);
+      }
+      else
+      {
+        auto z = make<large_integer>();
+        mpz_set_str(z.as<large_integer>().value, token.c_str(), radix);
+        return z;
+      }
     }
     else
     {
