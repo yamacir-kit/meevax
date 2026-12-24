@@ -14,39 +14,10 @@
    limitations under the License.
 */
 
-#include <regex>
-
-#include <meevax/kernel/list.hpp>
 #include <meevax/kernel/number.hpp>
-#include <meevax/kernel/number/trigonometric.hpp>
 
 namespace meevax::inline kernel
 {
-  complex::complex(std::string const& token, int radix)
-  {
-    std::regex static const rectangular { R"(([+-]?.*)([+-].*)i)" };
-
-    std::regex static const polar { R"(([+-]?.*)@([+-]?.*))" };
-
-    if (std::smatch result; std::regex_match(token, result, rectangular))
-    {
-      std::get<0>(*this) = make_real(result[1].length() == 0 ?                 "0" : result.str(1), radix);
-      std::get<1>(*this) = make_real(result[2].length() == 1 ? result.str(2) + "1" : result.str(2), radix);
-    }
-    else if (std::regex_match(token, result, polar))
-    {
-      auto const magnitude = make_real(result.str(1), radix);
-      auto const angle     = make_real(result.str(2), radix);
-
-      std::get<0>(*this) = magnitude * number::cos(angle);
-      std::get<1>(*this) = magnitude * number::sin(angle);
-    }
-    else
-    {
-      throw std::invalid_argument("not a complex number");
-    }
-  }
-
   auto complex::imag() const noexcept -> object const&
   {
     return second;

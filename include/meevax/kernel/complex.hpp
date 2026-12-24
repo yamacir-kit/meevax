@@ -27,8 +27,6 @@ namespace meevax::inline kernel
   {
     using pair::pair;
 
-    explicit complex(std::string const&, int = 10);
-
     auto imag() const noexcept -> object const&;
 
     auto real() const noexcept -> object const&;

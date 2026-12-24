@@ -420,15 +420,36 @@ namespace meevax::inline kernel
     }
   }
 
-  auto make_complex(std::string const& literal, int radix) -> object
+  auto make_complex(std::string const& token, int radix) -> object
   {
     try
     {
-      return make_real(literal, radix);
+      return make_real(token, radix);
     }
     catch (std::invalid_argument const&)
     {
-      return make<complex>(literal, radix);
+      auto static const rectangular = std::regex(R"(([+-]?.*)([+-].*)i)");
+
+      auto static const polar = std::regex(R"(([+-]?.*)@([+-]?.*))");
+
+      if (auto result = std::smatch(); std::regex_match(token, result, rectangular))
+      {
+        auto const real = result[1].length() == 0 ? e0 : make_real(result.str(1), radix);
+        auto const imag = make_real(result[2].length() == 1 ? result.str(2) + "1" : result.str(2), radix);
+
+        return make<complex>(real, imag);
+      }
+      else if (std::regex_match(token, result, polar))
+      {
+        auto const magnitude = make_real(result.str(1), radix);
+        auto const angle     = make_real(result.str(2), radix);
+
+        return make<complex>(magnitude * number::cos(angle), magnitude * number::sin(angle));
+      }
+      else
+      {
+        throw std::invalid_argument("not a complex number");
+      }
     }
   }
 
