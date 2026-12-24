@@ -360,6 +360,17 @@ namespace meevax::inline kernel
 
   auto make_real(std::string const& token, int radix) -> object
   {
+    std::unordered_map<std::string_view, double> static const constants
+    {
+      // R7RS 7.1.1. Lexical structure
+      { "+inf.0", +std::numeric_limits<double>::infinity()  },
+      { "-inf.0", -std::numeric_limits<double>::infinity()  },
+      { "+nan.0", +std::numeric_limits<double>::quiet_NaN() },
+      { "-nan.0", -std::numeric_limits<double>::quiet_NaN() },
+    };
+
+    auto static const pattern = std::regex(R"([+-]?(?:\d+\.?|\d*\.\d+)(?:([DEFdef])[+-]?\d+)?)");
+
     auto value = small_integer();
 
     if (auto const [p, ec] = std::from_chars(token.data(), token.data() + token.size(), value, radix); p == token.data() + token.size() and ec != std::errc::invalid_argument)
@@ -379,65 +390,33 @@ namespace meevax::inline kernel
     {
       return make<ratio>(std::move(q));
     }
-    else
+    else if (auto iter = constants.find(token); iter != constants.end())
     {
-      std::unordered_map<std::string_view, double> static const constants
+      return make<double>(iter->second);
+    }
+    else if (auto result = std::smatch(); std::regex_match(token, result, pattern))
+    {
+      if (result[1].matched)
       {
-        // R7RS 7.1.1. Lexical structure
-        { "+inf.0", +std::numeric_limits<double>::infinity()  },
-        { "-inf.0", -std::numeric_limits<double>::infinity()  },
-        { "+nan.0", +std::numeric_limits<double>::quiet_NaN() },
-        { "-nan.0", -std::numeric_limits<double>::quiet_NaN() },
-      };
-
-      auto static const pattern = std::regex(R"([+-]?(?:\d+\.?|\d*\.\d+)(?:([DEFdef])[+-]?\d+)?)");
-
-      if (auto iter = constants.find(token); iter != constants.end())
-      {
-        return make<double>(iter->second);
-      }
-      else if (auto result = std::smatch(); std::regex_match(token, result, pattern))
-      {
-        /*
-           R7RS 6.2.5. Syntax of numerical constants
-
-           In systems with inexact numbers of varying precisions it can be
-           useful to specify the precision of a constant. For this purpose,
-           implementations may accept numerical constants written with an
-           exponent marker that indicates the desired precision of the inexact
-           representation. If so, the letter s, f, d, or l, meaning short,
-           single, double, or long precision, respectively, can be used in
-           place of e. The default precision has at least as much precision as
-           double, but implementations may allow this default to be set by the
-           user.
-        */
-        assert(result.ready());
-        assert(result.size() == 2);
-
-        if (result[1].matched)
+        switch (*result[1].first)
         {
-          assert(result[1].length() == 1);
-
-          switch (*result[1].first)
-          {
-          case 'D': case 'd':
-          case 'E': case 'e':
-          default:
-            return make<double>(std::stod(token));
-
-          case 'F': case 'f':
-            return make<float>(std::stof(token.substr().replace(result.position(1), 1, "e")));
-          }
-        }
-        else
-        {
+        case 'D': case 'd':
+        case 'E': case 'e':
+        default:
           return make<double>(std::stod(token));
+
+        case 'F': case 'f':
+          return make<float>(std::stof(token.substr().replace(result.position(1), 1, "e")));
         }
       }
       else
       {
-        throw std::invalid_argument("not a real number");
+        return make<double>(std::stod(token));
       }
+    }
+    else
+    {
+      throw std::invalid_argument("not a real number");
     }
   }
 
