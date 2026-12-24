@@ -358,7 +358,7 @@ namespace meevax::inline kernel
     return apply_to<real_numbers>(f, x, y);
   }
 
-  auto make_rational(std::string const& token, int radix) -> object
+  auto make_real(std::string const& token, int radix) -> object
   {
     auto value = small_integer();
 
@@ -381,18 +381,6 @@ namespace meevax::inline kernel
     }
     else
     {
-      return f;
-    }
-  }
-
-  auto make_real(std::string const& literal, int radix) -> object
-  {
-    if (let const& x = make_rational(literal, radix); x != f)
-    {
-      return x;
-    }
-    else
-    {
       std::unordered_map<std::string_view, double> static const constants
       {
         // R7RS 7.1.1. Lexical structure
@@ -404,11 +392,11 @@ namespace meevax::inline kernel
 
       auto static const pattern = std::regex(R"([+-]?(?:\d+\.?|\d*\.\d+)(?:([DEFdef])[+-]?\d+)?)");
 
-      if (auto iter = constants.find(literal); iter != constants.end())
+      if (auto iter = constants.find(token); iter != constants.end())
       {
         return make<double>(iter->second);
       }
-      else if (auto result = std::smatch(); std::regex_match(literal, result, pattern))
+      else if (auto result = std::smatch(); std::regex_match(token, result, pattern))
       {
         /*
            R7RS 6.2.5. Syntax of numerical constants
@@ -435,15 +423,15 @@ namespace meevax::inline kernel
           case 'D': case 'd':
           case 'E': case 'e':
           default:
-            return make<double>(std::stod(literal));
+            return make<double>(std::stod(token));
 
           case 'F': case 'f':
-            return make<float>(std::stof(literal.substr().replace(result.position(1), 1, "e")));
+            return make<float>(std::stof(token.substr().replace(result.position(1), 1, "e")));
           }
         }
         else
         {
-          return make<double>(std::stod(literal));
+          return make<double>(std::stod(token));
         }
       }
       else
