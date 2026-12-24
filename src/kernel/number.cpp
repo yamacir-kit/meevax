@@ -416,17 +416,17 @@ namespace meevax::inline kernel
     }
     else
     {
-      throw std::invalid_argument("not a real number");
+      return f;
     }
   }
 
   auto make_complex(std::string const& token, int radix) -> object
   {
-    try
+    if (let const& x = make_real(token, radix); x != f)
     {
-      return make_real(token, radix);
+      return x;
     }
-    catch (std::invalid_argument const&)
+    else
     {
       auto static const rectangular = std::regex(R"(([+-]?.*)([+-].*)i)");
 
@@ -434,35 +434,44 @@ namespace meevax::inline kernel
 
       if (auto result = std::smatch(); std::regex_match(token, result, rectangular))
       {
-        auto const real = result[1].length() == 0 ? e0 : make_real(result.str(1), radix);
-        auto const imag = make_real(result[2].length() == 1 ? result.str(2) + "1" : result.str(2), radix);
-
-        return make<complex>(real, imag);
+        if (let const& real = result[1].length() == 0 ? e0 : make_real(result.str(1), radix); real == f)
+        {
+          return f;
+        }
+        else if (let const& imag = make_real(result[2].length() == 1 ? result.str(2) + "1" : result.str(2), radix); imag == f)
+        {
+          return f;
+        }
+        else
+        {
+          return make<complex>(real, imag);
+        }
       }
       else if (std::regex_match(token, result, polar))
       {
-        auto const magnitude = make_real(result.str(1), radix);
-        auto const angle     = make_real(result.str(2), radix);
-
-        return make<complex>(magnitude * number::cos(angle), magnitude * number::sin(angle));
+        if (let const& magnitude = make_real(result.str(1), radix); magnitude == f)
+        {
+          return f;
+        }
+        else if (let const& angle = make_real(result.str(2), radix); angle == f)
+        {
+          return f;
+        }
+        else
+        {
+          return make<complex>(magnitude * number::cos(angle), magnitude * number::sin(angle));
+        }
       }
       else
       {
-        throw std::invalid_argument("not a complex number");
+        return f;
       }
     }
   }
 
   auto string_to_number(std::string const& token, int radix) -> object
   {
-    try
-    {
-      return make_complex(token, radix);
-    }
-    catch (std::invalid_argument const&)
-    {
-      return f;
-    }
+    return make_complex(token, radix);
   }
 
 namespace number
