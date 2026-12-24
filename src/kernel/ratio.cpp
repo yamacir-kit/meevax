@@ -14,8 +14,6 @@
    limitations under the License.
 */
 
-#include <regex>
-
 #include <meevax/kernel/number.hpp>
 
 namespace meevax::inline kernel
@@ -29,14 +27,14 @@ namespace meevax::inline kernel
   {
     mpq_init(value);
     mpq_set(value, other.value);
-    mpq_canonicalize(value);
+    canonicalize();
   }
 
   ratio::ratio(ratio && other)
   {
     mpq_init(value);
     mpq_swap(value, other.value);
-    mpq_canonicalize(value);
+    canonicalize();
   }
 
   ratio::ratio(widen_integer n)
@@ -56,7 +54,7 @@ namespace meevax::inline kernel
     mpq_init(value);
     mpq_set_num(value, n.value);
     mpq_set_den(value, d.value);
-    mpq_canonicalize(value);
+    canonicalize();
   }
 
   ratio::ratio(double x)
@@ -65,22 +63,21 @@ namespace meevax::inline kernel
     mpq_set_d(value, x);
   }
 
-  ratio::ratio(std::string const& token, int radix)
+  ratio::~ratio()
   {
-    if (mpq_init(value); mpq_set_str(value, token.c_str(), radix))
+    mpq_clear(value);
+  }
+
+  auto ratio::canonicalize() -> void
+  {
+    if (mpz_sgn(mpq_denref(value)) == 0)
     {
-      mpq_clear(value);
-      throw std::invalid_argument("not a ratio");
+      throw error(make<string>("zero denominator"), unit);
     }
     else
     {
       mpq_canonicalize(value);
     }
-  }
-
-  ratio::~ratio()
-  {
-    mpq_clear(value);
   }
 
   auto ratio::denominator() const -> large_integer

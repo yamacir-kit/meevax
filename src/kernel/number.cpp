@@ -375,19 +375,23 @@ namespace meevax::inline kernel
         return z;
       }
     }
+    else if (auto q = ratio(); mpq_set_str(q.value, token.c_str(), radix) == 0)
+    {
+      return make<ratio>(std::move(q));
+    }
     else
     {
-      return make<ratio>(token, radix);
+      return f;
     }
   }
 
   auto make_real(std::string const& literal, int radix) -> object
   {
-    try
+    if (let const& x = make_rational(literal, radix); x != f)
     {
-      return make_rational(literal, radix);
+      return x;
     }
-    catch (std::invalid_argument const&)
+    else
     {
       std::unordered_map<std::string_view, double> static const constants
       {
