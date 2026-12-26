@@ -42,9 +42,9 @@ namespace meevax::inline kernel
 
     auto is_open() const -> bool override;
 
-    auto istream() -> std::istream & override;
+    auto source() -> std::istream & override;
 
-    auto istream() const -> std::istream const& override;
+    auto source() const -> std::istream const& override;
   };
 
   auto operator <<(std::ostream &, input_file_port const&) -> std::ostream &;

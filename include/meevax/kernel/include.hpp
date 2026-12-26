@@ -33,7 +33,7 @@ namespace meevax::inline kernel
     {
       auto port = input_file_port(textual_context::of(names).locate(car(names).as<string>().utf8(), is_existing_non_directory));
 
-      port.fold_case = std::is_same_v<T, case_insensitive>;
+      case_folding_for(port.istream) = std::is_same_v<T, case_insensitive>;
 
       return include<T>(port, names, xs);
     }

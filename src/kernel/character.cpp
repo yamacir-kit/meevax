@@ -19,6 +19,7 @@
 #include <meevax/kernel/eof.hpp>
 #include <meevax/kernel/error.hpp>
 #include <meevax/kernel/number.hpp>
+#include <meevax/kernel/textual_input_port.hpp>
 
 namespace meevax::inline kernel
 {
@@ -28,7 +29,7 @@ namespace meevax::inline kernel
 
     if (codepoint <= 0x7F)
     {
-      chars[0] = (codepoint & 0x7F);
+      return std::string(1, codepoint & 0x7F);
     }
     else if (codepoint <= 0x7FF)
     {
@@ -56,6 +57,68 @@ namespace meevax::inline kernel
     }
 
     return chars.data();
+  }
+
+  auto operator >>(std::istream & is, character & datum) -> std::istream &
+  {
+    if (take_character_from(is) != '#' or take_character_from(is) != '\\')
+    {
+      throw read_error(make<string>("expected a character literal"), unit);
+    }
+    else if (auto const c = peek_character_from(is); c.is_eof())
+    {
+      throw read_error(make<string>("incomplete character literal"), unit);
+    }
+    else if (is_special_character(peek_character_from(is, 1))) // #\<character>
+    {
+      datum = take_character_from(is);
+    }
+    else if (c == 'x') // #\x<hex scalar value>
+    {
+      take_character_from(is); // x
+
+      auto const digits = take_token_from(is);
+
+      auto scalar = 0u;
+
+      if (auto const [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), scalar, 16);
+          error != std::errc() or end != digits.data() + digits.size() or
+          (0xD800 <= scalar and scalar <= 0xDFFF) or 0x10FFFF < scalar)
+      {
+        throw read_error(make<string>("invalid hexadecimal scalar value"), make<string>(digits));
+      }
+      else
+      {
+        datum = character(scalar);
+      }
+    }
+    else // #\<character name>
+    {
+      std::unordered_map<std::string, character::int_type> static const names {
+        { "alarm"    , 0x07 },
+        { "backspace", 0x08 },
+        { "delete"   , 0x7F },
+        { "escape"   , 0x1B },
+        { "newline"  , 0x0A },
+        { "null"     , 0x00 },
+        { "return"   , 0x0D },
+        { "space"    , 0x20 },
+        { "tab"      , 0x09 },
+      };
+
+      auto const name = take_token_from(is);
+
+      if (auto const iter = names.find(name); iter != names.end())
+      {
+        datum = character(iter->second);
+      }
+      else
+      {
+        throw read_error(make<string>("unknown character name"), make<string>("#\\" + name));
+      }
+    }
+
+    return is;
   }
 
   auto operator <<(std::ostream & os, character const& datum) -> std::ostream &

@@ -27,12 +27,12 @@ namespace meevax::inline kernel
     return true;
   }
 
-  auto input_string_port::istream() -> std::istream &
+  auto input_string_port::source() -> std::istream &
   {
     return istringstream;
   }
 
-  auto input_string_port::istream() const -> std::istream const&
+  auto input_string_port::source() const -> std::istream const&
   {
     return istringstream;
   }

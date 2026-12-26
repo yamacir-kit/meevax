@@ -20,11 +20,9 @@
 #include <meevax/kernel/eof.hpp>
 #include <meevax/kernel/homogeneous_vector.hpp>
 #include <meevax/kernel/interaction_environment.hpp>
-#include <meevax/kernel/string.hpp>
 #include <meevax/kernel/symbol.hpp>
 #include <meevax/kernel/textual_input_port.hpp>
 #include <meevax/kernel/vector.hpp>
-#include <ranges>
 
 namespace meevax::inline kernel
 {
@@ -77,6 +75,39 @@ namespace meevax::inline kernel
     return not (a == b);
   }
 
+  textual_input_port::putback_streambuf::putback_streambuf(textual_input_port & port)
+    : port { port }
+  {}
+
+  auto textual_input_port::putback_streambuf::pbackfail(int_type c) -> int_type
+  {
+    if (c != traits_type::eof())
+    {
+      chars.push_front(traits_type::to_char_type(c));
+    }
+
+    return c;
+  }
+
+  auto textual_input_port::putback_streambuf::uflow() -> int_type
+  {
+    if (chars.empty())
+    {
+      return port.source().get();
+    }
+    else
+    {
+      auto const c = traits_type::to_int_type(chars.front());
+      chars.pop_front();
+      return c;
+    }
+  }
+
+  auto textual_input_port::putback_streambuf::underflow() -> int_type
+  {
+    return chars.empty() ? port.source().peek() : traits_type::to_int_type(chars.front());
+  }
+
   struct datum_label
   {
     std::string const n;
@@ -105,7 +136,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::at_end_of_file() const -> bool
   {
-    return istream().eof();
+    return istream.eof();
   }
 
   auto textual_input_port::begin() -> iterator
@@ -125,7 +156,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::get() -> object
   {
-    if (auto c = take_character(); c.is_eof())
+    if (auto c = take_character_from(istream); c.is_eof())
     {
       return eof_object;
     }
@@ -137,7 +168,7 @@ namespace meevax::inline kernel
 
   auto textual_input_port::get(std::size_t size) -> object
   {
-    if (peek_character().is_eof())
+    if (peek_character_from(istream).is_eof())
     {
       return eof_object;
     }
@@ -145,9 +176,9 @@ namespace meevax::inline kernel
     {
       let s = make<string>();
 
-      while (size-- and not peek_character().is_eof())
+      while (size-- and not peek_character_from(istream).is_eof())
       {
-        s.as<string>().characters.push_back(take_character());
+        s.as<string>().characters.push_back(take_character_from(istream));
       }
 
       return s;
@@ -156,24 +187,24 @@ namespace meevax::inline kernel
 
   auto textual_input_port::get_line() -> object
   {
-    if (auto s = take_character_until([](auto c) { return c == '\n'; }); at_end_of_file())
+    if (auto line = std::string(); std::getline(istream, line))
     {
-      return eof_object;
+      return make<string>(line);
     }
     else
     {
-      return make<string>(s);
+      return eof_object;
     }
   }
 
   auto textual_input_port::get_ready() const -> bool
   {
-    return static_cast<bool>(istream());
+    return static_cast<bool>(istream);
   }
 
   auto textual_input_port::peek() -> object
   {
-    if (auto c = peek_character(); c.is_eof())
+    if (auto c = peek_character_from(istream); c.is_eof())
     {
       return eof_object;
     }
@@ -181,18 +212,6 @@ namespace meevax::inline kernel
     {
       return make<character>(c);
     }
-  }
-
-  auto textual_input_port::peek_character() -> character
-  {
-    auto c = take_character();
-
-    for (auto byte : c.utf8() | std::views::reverse)
-    {
-      istream().putback(byte);
-    }
-
-    return c;
   }
 
   auto concatenate(auto&&... xs)
@@ -210,77 +229,54 @@ namespace meevax::inline kernel
     return x;
   }
 
-  auto textual_input_port::read(character c0) -> object
+  auto textual_input_port::read() -> object
   {
-    auto is_digit = [](auto c)
+    auto read_number = [this](int radix) -> object
     {
-      return std::isdigit(c);
-    };
+      take_character_from(istream); // #
+      take_character_from(istream); // b, d, o, x
 
-    auto take_quoted = [this](character quotation_mark)
-    {
-      auto s = string();
-
-      for (auto c = take_character(); not c.is_eof(); c = take_character())
+      auto const token = [&]()
       {
-        if (c == quotation_mark)
+        switch (peek_character_from(istream))
         {
-          return s;
-        }
-        else switch (c)
-        {
-        case '\\':
-          switch (auto const c = take_character(); c)
-          {
-          case 'a': s.characters.emplace_back('\a'); break;
-          case 'b': s.characters.emplace_back('\b'); break;
-          case 'f': s.characters.emplace_back('\f'); break;
-          case 'n': s.characters.emplace_back('\n'); break;
-          case 'r': s.characters.emplace_back('\r'); break;
-          case 't': s.characters.emplace_back('\t'); break;
-          case 'v': s.characters.emplace_back('\v'); break;
-          case 'x': s.characters.emplace_back(from_chars_to<character::int_type, 16>(take_character_until([](auto c) { return c == ';'; }))); break;
-
-          case '\n':
-          case '\r':
-            take_character_while([](auto c) { return std::isspace(c); });
-            break;
-
-          default:
-            s.characters.emplace_back(c);
-            break;
-          }
-          break;
+        case '#':
+          take_character_from(istream);
+          return read().external_representation();
 
         default:
-          s.characters.emplace_back(c);
-          break;
+          return take_token_from(istream);
         }
-      }
+      }();
 
-      throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
+      if (let const& x = string_to_number(token, radix); x != f)
+      {
+        return x;
+      }
+      else
+      {
+        throw read_error(make<string>("invalid numeric literal"), list(make<string>(token), make<small_integer>(radix)));
+      }
     };
 
-    auto take_token = [this](character c)
+    auto take_digits = [this]()
     {
-      auto token = string();
+      auto digits = std::string();
 
-      token.characters.emplace_back(fold_case ? c.downcase() : c);
-
-      while (not is_special_character(peek_character()))
+      for (auto c = peek_character_from(istream); '0' <= c and c <= '9'; c = peek_character_from(istream))
       {
-        token.characters.emplace_back(fold_case ? take_character().downcase()
-                                                : take_character());
+        digits += take_character_from(istream);
       }
 
-      return token.utf8();
+      return digits;
     };
 
     while (get_ready())
     {
-      switch (auto const c1 = c0 ? c0 : take_character())
+      switch (peek_character_from(istream))
       {
       case EOF:
+        take_character_from(istream);
         return eof_object;
 
       case '\t': // 0x09
@@ -289,39 +285,48 @@ namespace meevax::inline kernel
       case '\f': // 0x0C
       case '\r': // 0x0D
       case ' ':  // 0x20
+        take_character_from(istream);
         break;
 
       case '"':  // 0x22
-        return make<string>(take_quoted(c1));
+        return read<string>();
 
       case '#':  // 0x23
-        switch (auto const c2 = take_character())
+        switch (peek_character_from(istream, 1))
         {
         case '!': // SRFI 22
-          if (auto token = take_token(c2); token == "!fold-case")
+          take_character_from(istream); // #
+
+          if (auto token = take_token_from(istream); token == "!fold-case")
           {
-            fold_case = true;
+            case_folding_for(istream) = true;
           }
           else if (token == "!no-fold-case")
           {
-            fold_case = false;
+            case_folding_for(istream) = false;
           }
           else
           {
-            take_character_until([](auto c) { return c == '\n'; });
+            while (not peek_character_from(istream).is_eof() and take_character_from(istream) != '\n')
+            {}
           }
 
           return read();
 
         case ',': // SRFI 10
+          take_character_from(istream); // #
+          take_character_from(istream); // ,
           return interaction_environment().as<environment>().evaluate(read());
 
         case ';': // SRFI 62
+          take_character_from(istream); // #
+          take_character_from(istream); // ;
           read(); // Discard an expression.
           return read();
 
         case '"':
-          return make_symbol(take_quoted(c2).utf8());
+          take_character_from(istream); // #
+          return make_symbol(take_string_from(istream).utf8());
 
         case '0':
         case '1':
@@ -334,9 +339,11 @@ namespace meevax::inline kernel
         case '8':
         case '9':
           {
-            auto n = take_character_while(is_digit, c2);
+            take_character_from(istream); // #
 
-            switch (auto c = take_character())
+            auto n = take_digits();
+
+            switch (auto c = take_character_from(istream))
             {
             case '#':
               if (auto iter = datum_labels.find(n); iter != datum_labels.end())
@@ -376,61 +383,53 @@ namespace meevax::inline kernel
           }
 
         case 'b':
-          switch (auto c3 = take_character())
-          {
-          case '#':
-            return make_number(read().external_representation(), 2);
-
-          default:
-            return make_number(take_token(c3), 2);
-          }
+          return read_number(2);
 
         case 'd':
-          switch (auto c3 = take_character())
-          {
-          case '#':
-            return make_number(read().external_representation(), 10);
-
-          default:
-            return make_number(take_token(c3), 10);
-          }
+          return read_number(10);
 
         case 'e':
+          take_character_from(istream); // #
+          take_character_from(istream); // e
           return number::exact(read()); // NOTE: Same as #,(exact (read))
 
         case 'f':
-          switch (std::stoi(take_character_while(is_digit, character('0'))))
+          take_character_from(istream); // #
+
+          if (auto const token = take_token_from(istream); token == "f" or token == "false")
           {
-          case 32:
-            return make<f32vector>(read() | as_proper_list);
-
-          case 64:
-            return make<f64vector>(read() | as_proper_list);
-
-          default:
-            take_token(c2);
             return f;
+          }
+          else if (token == "f32" and peek_character_from(istream) == '(')
+          {
+            return make<f32vector>(read() | as_proper_list);
+          }
+          else if (token == "f64" and peek_character_from(istream) == '(')
+          {
+            return make<f64vector>(read() | as_proper_list);
+          }
+          else
+          {
+            throw read_error(make<string>("An unknown literal expression was encountered"),
+                             make<string>("#" + token));
           }
 
         case 'i':
+          take_character_from(istream); // #
+          take_character_from(istream); // i
           return number::inexact(read()); // NOTE: Same as #,(inexact (read))
 
         case 'k':
-          take_token(c2);
-          return make<continuation>();
+          return read<continuation>();
 
         case 'o':
-          switch (auto c3 = take_character())
-          {
-          case '#':
-            return make_number(read().external_representation(), 8);
-
-          default:
-            return make_number(take_token(c3), 8);
-          }
+          return read_number(8);
 
         case 's':
-          switch (auto n = take_character_while(is_digit); std::stoi(n))
+          take_character_from(istream); // #
+          take_character_from(istream); // s
+
+          switch (auto const n = take_digits(); std::stoi(n))
           {
           case 8:
             return make<s8vector>(read() | as_proper_list);
@@ -446,15 +445,19 @@ namespace meevax::inline kernel
 
           default:
             throw read_error(make<string>("An unknown literal expression was encountered"),
-                             make<string>(concatenate(c1, c2, n)));
+                             make<string>("#s" + n));
           }
 
         case 't':
-          take_token(c2);
+          take_character_from(istream); // #
+          take_token_from(istream); // t
           return t;
 
         case 'u':
-          switch (auto const n = take_character_while(is_digit); std::stoi(n))
+          take_character_from(istream); // #
+          take_character_from(istream); // u
+
+          switch (auto const n = take_digits(); std::stoi(n))
           {
           case 8:
             return make<u8vector>(read() | as_proper_list);
@@ -470,71 +473,35 @@ namespace meevax::inline kernel
 
           default:
             throw read_error(make<string>("An unknown literal expression was encountered"),
-                             make<string>(concatenate(c1, c2, n)));
+                             make<string>("#u" + n));
           }
 
         case 'x':
-          switch (auto c3 = take_character())
-          {
-          case '#':
-            return make_number(read().external_representation(), 16);
-
-          default:
-            return make_number(take_token(c3), 16);
-          }
+          return read_number(16);
 
         case '(':
-          return make<vector>(read(c2) | as_proper_list);
+          take_character_from(istream); // #
+          return make<vector>(read() | as_proper_list);
 
         case '\\':
-          if (auto c3 = take_character(); is_special_character(peek_character())) // #\<character>
-          {
-            return make<character>(c3);
-          }
-          else if (c3 == 'x') // #\x<hex scalar value>
-          {
-            return make<character>(from_chars_to<character::int_type, 16>(take_token(character('0'))));
-          }
-          else // #\<character name>
-          {
-            std::unordered_map<std::string, character::int_type> static const names {
-              { "alarm"    , 0x07 },
-              { "backspace", 0x08 },
-              { "delete"   , 0x7F },
-              { "escape"   , 0x1B },
-              { "newline"  , 0x0A },
-              { "null"     , 0x00 },
-              { "return"   , 0x0D },
-              { "space"    , 0x20 },
-              { "tab"      , 0x09 },
-            };
-
-            auto name = take_token(c3);
-
-            if (auto iter = names.find(name); iter != names.end())
-            {
-              return make<character>(iter->second);
-            }
-            else
-            {
-              throw read_error(make<string>("unknown character name"),
-                               make<string>("\\#" + name));
-            }
-          }
+          return read<character>();
 
         case '|': // SRFI 30
+          take_character_from(istream); // #
+          take_character_from(istream); // |
+
           for (auto nest = 1; nest; )
           {
-            switch (auto c1 = take_character())
+            switch (take_character_from(istream))
             {
             case EOF:
               throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
 
             case '#':
-              switch (peek_character())
+              switch (peek_character_from(istream))
               {
               case '|':
-                take_character();
+                take_character_from(istream);
                 ++nest;
                 [[fallthrough]];
 
@@ -543,10 +510,10 @@ namespace meevax::inline kernel
               }
 
             case '|':
-              switch (peek_character())
+              switch (peek_character_from(istream))
               {
               case '#':
-                take_character();
+                take_character_from(istream);
                 --nest;
                 [[fallthrough]];
 
@@ -562,70 +529,89 @@ namespace meevax::inline kernel
           return read();
 
         default:
-          throw read_error(make<string>("unknown discriminator"), make<character>(c2));
+          take_character_from(istream); // #
+          throw read_error(make<string>("unknown discriminator"), make<character>(take_character_from(istream)));
         }
 
       case '\'': // 0x27
+        take_character_from(istream);
         return list(make_symbol("quote"), read());
 
       case '(':  // 0x28
-        try
         {
-          let const& x = read();
+          take_character_from(istream);
 
-          return cons(x, read(c1));
-        }
-        catch (std::integral_constant<char, ')'> const&)
-        {
-          return nullptr;
-        }
-        catch (std::integral_constant<char, '.'> const&)
-        {
-          let const x = read();
-          take_character_until([](auto c) { return c == ')'; });
-          return x;
+          auto read_list = [this](auto const& read_list) -> object
+          {
+            try
+            {
+              let const& x = read();
+
+              return cons(x, read_list(read_list));
+            }
+            catch (std::integral_constant<char, ')'> const&)
+            {
+              return nullptr;
+            }
+            catch (std::integral_constant<char, '.'> const&)
+            {
+              let const x = read();
+              while (get_ready() and take_character_from(istream) != ')')
+              {}
+              return x;
+            }
+          };
+
+          return read_list(read_list);
         }
 
       case ')':  // 0x29
+        take_character_from(istream);
         throw std::integral_constant<char, ')'>();
 
       case ',':  // 0x2C
-        switch (auto c = take_character())
+        take_character_from(istream);
+
+        switch (peek_character_from(istream))
         {
         case '@':
+          take_character_from(istream);
           return list(make_symbol("unquote-splicing"), read());
 
         default:
-          return list(make_symbol("unquote"), read(c));
+          return list(make_symbol("unquote"), read());
         }
 
       case ';':  // 0x3B
-        take_character_until([](auto c) { return c == '\n'; });
+        while (not peek_character_from(istream).is_eof() and take_character_from(istream) != '\n')
+        {}
+
         break;
 
       case '`':  // 0x60
+        take_character_from(istream);
         return list(make_symbol("quasiquote"), read());
 
       case '|':  // 0x7C
-        return make_symbol(take_quoted(c1).utf8());
+        return make_symbol(take_string_from(istream).utf8());
 
       case '[':  // 0x5B
       case ']':  // 0x5D
       case '{':  // 0x7B
       case '}':  // 0x7D
         throw read_error(make<string>("left and right square and curly brackets (braces) are reserved for possible future extensions to the language"),
-                         make<character>(c1));
+                         make<character>(take_character_from(istream)));
 
       default:
-        if (auto && token = take_token(c1); token == ".")
+        if (auto && token = take_token_from(istream); token == ".")
         {
           throw std::integral_constant<char, '.'>();
         }
-        else try
+        else if (let const& x = string_to_number(token, 10); x != f)
         {
-          return make_number(token, 10);
+          return x;
         }
-        catch (std::invalid_argument const&)
+        else
         {
           return make_symbol(token);
         }
@@ -635,41 +621,175 @@ namespace meevax::inline kernel
     throw read_error(make<string>("underlying input stream went into a not good state"), unit);
   }
 
-  auto textual_input_port::take_character() -> character
+  auto peek_character_from(std::istream & istream, std::size_t character_offset) -> character
+  {
+    auto chars = std::string();
+
+    auto result = character();
+
+    auto const rdstate = istream.rdstate();
+
+    do
+    {
+      if (result = take_character_from(istream); result.is_eof())
+      {
+        istream.clear(rdstate | (istream.rdstate() & std::ios::badbit));
+      }
+      else
+      {
+        chars += result.utf8();
+      }
+    }
+    while (not result.is_eof() and character_offset--);
+
+    for (auto c : chars | std::views::reverse)
+    {
+      if (not istream.putback(c))
+      {
+        throw read_error(make<string>("failed to putback UTF-8 character"), unit);
+      }
+    }
+
+    return result;
+  }
+
+  auto take_character_from(std::istream & istream) -> character
   {
     /*
-       00000000 -- 0000007F: 0xxxxxxx
-       00000080 -- 000007FF: 110xxxxx 10xxxxxx
-       00000800 -- 0000FFFF: 1110xxxx 10xxxxxx 10xxxxxx
-       00010000 -- 001FFFFF: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
+       Unicode Standard, Table 3-7. Well-Formed UTF-8 Byte Sequences.
     */
-    auto & source = istream();
-
-    if (auto const c = source.peek(); character::is_eof(c) or character::is_ascii(c))
+    if (auto const c_1 = istream.get(); not (character::is_eof(c_1) or character::is_ascii(c_1) or (0xC2 <= c_1 and c_1 <= 0xF4)))
     {
-      return character(source.get());
+      throw read_error(make<string>("ill-formed UTF-8 byte sequence"), unit);
     }
-    else if (0xC2 <= c and c <= 0xDF) // 11 bit
+    else if (character::is_eof(c_1) or character::is_ascii(c_1))
     {
-      return character((source.get() & 0b0001'1111) << 6 |
-                       (source.get() & 0b0011'1111));
+      return character(c_1);
     }
-    else if (0xE0 <= c and c <= 0xEF) // 16 bit
+    else if (auto const c_2 = istream.get();
+             not ((0xC2 <= c_1 and c_1 <= 0xDF and 0x80 <= c_2 and c_2 <= 0xBF) or
+                  (                c_1 == 0xE0 and 0xA0 <= c_2 and c_2 <= 0xBF) or
+                  (0xE1 <= c_1 and c_1 <= 0xEC and 0x80 <= c_2 and c_2 <= 0xBF) or
+                  (                c_1 == 0xED and 0x80 <= c_2 and c_2 <= 0x9F) or
+                  (0xEE <= c_1 and c_1 <= 0xEF and 0x80 <= c_2 and c_2 <= 0xBF) or
+                  (                c_1 == 0xF0 and 0x90 <= c_2 and c_2 <= 0xBF) or
+                  (0xF1 <= c_1 and c_1 <= 0xF3 and 0x80 <= c_2 and c_2 <= 0xBF) or
+                  (                c_1 == 0xF4 and 0x80 <= c_2 and c_2 <= 0x8F)))
     {
-      return character((source.get() & 0b0000'1111) << 12 |
-                       (source.get() & 0b0011'1111) <<  6 |
-                       (source.get() & 0b0011'1111));
+      throw read_error(make<string>("ill-formed UTF-8 byte sequence"), unit);
     }
-    else if (0xF0 <= c and c <= 0xF4) // 21 bit
+    else if (c_1 <= 0xDF)
     {
-      return character((source.get() & 0b0000'0111) << 18 |
-                       (source.get() & 0b0011'1111) << 12 |
-                       (source.get() & 0b0011'1111) <<  6 |
-                       (source.get() & 0b0011'1111));
+      return character((c_1 & 0x1F) << 6 |
+                       (c_2 & 0x3F));
+    }
+    else if (auto const c_3 = istream.get(); not (0x80 <= c_3 and c_3 <= 0xBF))
+    {
+      throw read_error(make<string>("ill-formed UTF-8 byte sequence"), unit);
+    }
+    else if (c_1 <= 0xEF)
+    {
+      return character((c_1 & 0x0F) << 12 |
+                       (c_2 & 0x3F) <<  6 |
+                       (c_3 & 0x3F));
+    }
+    else if (auto const c_4 = istream.get(); not (0x80 <= c_4 and c_4 <= 0xBF))
+    {
+      throw read_error(make<string>("ill-formed UTF-8 byte sequence"), unit);
     }
     else
     {
-      throw read_error(make<string>("an end of file is encountered after the beginning of an object's external representation, but the external representation is incomplete and therefore not parsable"), unit);
+      return character((c_1 & 0x07) << 18 |
+                       (c_2 & 0x3F) << 12 |
+                       (c_3 & 0x3F) <<  6 |
+                       (c_4 & 0x3F));
     }
+  }
+
+  auto take_token_from(std::istream & istream) -> std::string
+  {
+    auto token = string();
+
+    for (auto const fold_case = case_folding_for(istream); not is_special_character(peek_character_from(istream)); )
+    {
+      token.characters.emplace_back(fold_case ? take_character_from(istream).downcase()
+                                              : take_character_from(istream));
+    }
+
+    return token.utf8();
+  }
+
+  auto take_string_from(std::istream & istream) -> string
+  {
+    auto const quotation_mark = take_character_from(istream);
+
+    auto s = string();
+
+    for (auto c = take_character_from(istream); not c.is_eof(); c = take_character_from(istream))
+    {
+      if (c == quotation_mark)
+      {
+        return s;
+      }
+      else switch (c)
+      {
+      case '\\':
+        switch (auto const c = take_character_from(istream); c)
+        {
+        case 'a': s.characters.emplace_back('\a'); break;
+        case 'b': s.characters.emplace_back('\b'); break;
+        case 'f': s.characters.emplace_back('\f'); break;
+        case 'n': s.characters.emplace_back('\n'); break;
+        case 'r': s.characters.emplace_back('\r'); break;
+        case 't': s.characters.emplace_back('\t'); break;
+        case 'v': s.characters.emplace_back('\v'); break;
+
+        case 'x':
+          for (auto digits = std::string(); ; )
+          {
+            if (auto const c = take_character_from(istream); character::is_ascii(c) and std::isxdigit(c))
+            {
+              digits += c;
+            }
+            else if (c == ';')
+            {
+              s.characters.emplace_back(from_chars_to<character::int_type, 16>(digits));
+              break;
+            }
+            else
+            {
+              throw read_error(make<string>("expected ';' after hexadecimal escape"), c.is_eof() ? eof_object : make<character>(c));
+            }
+          }
+          break;
+
+        case '\n':
+        case '\r':
+          for (auto c = peek_character_from(istream); character::is_ascii(c) and std::isspace(c); c = peek_character_from(istream))
+          {
+            take_character_from(istream);
+          }
+          break;
+
+        default:
+          s.characters.emplace_back(c);
+          break;
+        }
+        break;
+
+      default:
+        s.characters.emplace_back(c);
+        break;
+      }
+    }
+
+    throw read_error(make<string>(concatenate("expected closing '", quotation_mark.utf8(), "'")), eof_object);
+  }
+
+  auto case_folding_for(std::istream & is) -> long &
+  {
+    auto static const index = std::ios_base::xalloc();
+
+    return is.iword(index);
   }
 } // namespace meevax::kernel

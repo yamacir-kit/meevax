@@ -14,30 +14,15 @@
    limitations under the License.
 */
 
-#include <meevax/kernel/standard_input_port.hpp>
+#ifndef INCLUDED_MEEVAX_KERNEL_STANDARD_PORT_HPP
+#define INCLUDED_MEEVAX_KERNEL_STANDARD_PORT_HPP
+
+#include <meevax/kernel/object.hpp>
 
 namespace meevax::inline kernel
 {
-  auto standard_input_port::is_open() const -> bool
-  {
-    return true;
-  }
-
-  auto standard_input_port::close() -> void
-  {}
-
-  auto standard_input_port::istream() -> std::istream &
-  {
-    return std::cin;
-  }
-
-  auto standard_input_port::istream() const -> std::istream const&
-  {
-    return std::cin;
-  }
-
-  auto operator <<(std::ostream & output, standard_input_port const&) -> std::ostream &
-  {
-    return output << magenta("#,(") << blue("standard-input") << magenta(")");
-  }
+  template <int N>
+  auto standard_port() -> object const&;
 } // namespace meevax::kernel
+
+#endif // INCLUDED_MEEVAX_KERNEL_STANDARD_PORT_HPP

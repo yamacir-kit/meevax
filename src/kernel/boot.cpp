@@ -44,9 +44,7 @@
 #include <meevax/kernel/output_string_port.hpp>
 #include <meevax/kernel/procedure.hpp>
 #include <meevax/kernel/proper_list.hpp>
-#include <meevax/kernel/standard_error_port.hpp>
-#include <meevax/kernel/standard_input_port.hpp>
-#include <meevax/kernel/standard_output_port.hpp>
+#include <meevax/kernel/standard_port.hpp>
 #include <meevax/kernel/system.hpp>
 #include <meevax/kernel/transformer.hpp>
 #include <meevax/kernel/vector.hpp>
@@ -266,8 +264,8 @@ namespace meevax::inline kernel
       { "bit-shift",                     [](let const& xs) { return bit_shift(car(xs), exact_integer_cast<small_integer>(cadr(xs))); } },
       { "bit-count",                     [](let const& xs) { return bit_count(car(xs)); } },
       { "bit-width",                     [](let const& xs) { return bit_width(car(xs)); } },
-      { "number->string",                [](let const& xs) { switch (length(xs)) { case 1: return number_to_string(car(xs), 10); case 2: return number_to_string(car(xs), exact_integer_cast<std::size_t>(cadr(xs))); default: throw error(make<string>("procedure number->string takes one or two arugments, but got"), xs); } } },
-      { "string->number",                [](let const& xs) { switch (length(xs)) { case 1: return make_number(car(xs).as<string>().utf8(), 10); case 2: return make_number(car(xs).as<string>().utf8(), exact_integer_cast<std::size_t>(cadr(xs))); default: throw error(make<string>("procedure string->number takes one or two arugments, but got"), xs); } } },
+      { "number->string",                [](let const& xs) { switch (length(xs)) { case 1: return number_to_string(car(xs)                    , 10); case 2: return number_to_string(car(xs)                    , exact_integer_cast<std::size_t>(cadr(xs))); default: throw error(make<string>("procedure number->string takes one or two arugments, but got"), xs); } } },
+      { "string->number",                [](let const& xs) { switch (length(xs)) { case 1: return string_to_number(car(xs).as<string>().utf8(), 10); case 2: return string_to_number(car(xs).as<string>().utf8(), exact_integer_cast<std::size_t>(cadr(xs))); default: throw error(make<string>("procedure string->number takes one or two arugments, but got"), xs); } } },
 
       { "pair?",                         [](let const& xs) { return make<bool>(car(xs).is<pair>()); } },
       { "not-pair?",                     [](let const& xs) { return make<bool>(not car(xs).is<pair>()); } },
@@ -313,9 +311,9 @@ namespace meevax::inline kernel
       { "textual-port?",                 [](let const& xs) { return make<bool>(car(xs).is_also<textual_port>()); } },
       { "port?",                         [](let const& xs) { return make<bool>(car(xs).is_also<port>()); } },
       { "open?",                         [](let const& xs) { return make<bool>(car(xs).as<port>().is_open()); } },
-      { "standard-input-port",           [](let const&   ) { return make<standard_input_port>(); } },
-      { "standard-output-port",          [](let const&   ) { return make<standard_output_port>(); } },
-      { "standard-error-port",           [](let const&   ) { return make<standard_error_port>(); } },
+      { "standard-input-port",           [](let const&   ) { return standard_port<0>(); } },
+      { "standard-output-port",          [](let const&   ) { return standard_port<1>(); } },
+      { "standard-error-port",           [](let const&   ) { return standard_port<2>(); } },
       { "open-input-file",               [](let const& xs) { return make<input_file_port>(car(xs).as<string>().utf8()); } },
       { "open-output-file",              [](let const& xs) { return make<output_file_port>(car(xs).as<string>().utf8()); } },
       { "open-binary-input-file",        [](let const& xs) { return make<binary_input_file_port>(car(xs).as<string>().utf8()); } },

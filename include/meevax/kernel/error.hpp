@@ -69,7 +69,11 @@ namespace meevax::inline kernel
 
   struct read_error : public error
   {
-    using error::error;
+    read_error() = default;
+
+    explicit read_error(object const& message, object const& irritants)
+      : pair { message, irritants }
+    {}
 
     auto make() const -> object override;
 

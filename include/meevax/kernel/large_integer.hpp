@@ -56,13 +56,9 @@ namespace meevax::inline kernel
       }
     }
 
-    explicit large_integer(std::string const&, int = 0);
-
     auto operator=(large_integer const&) -> large_integer &;
 
     auto operator=(large_integer &&) noexcept -> large_integer &;
-
-    auto operator=(std::string const&) -> large_integer &;
 
     explicit operator bool() const;
 

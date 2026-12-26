@@ -17,7 +17,10 @@
 #ifndef INCLUDED_MEEVAX_KERNEL_TEXTUAL_INPUT_PORT_HPP
 #define INCLUDED_MEEVAX_KERNEL_TEXTUAL_INPUT_PORT_HPP
 
+#include <deque>
+#include <meevax/kernel/collector.hpp>
 #include <meevax/kernel/input_port.hpp>
+#include <meevax/kernel/string.hpp>
 #include <meevax/kernel/textual_context.hpp>
 #include <meevax/kernel/textual_port.hpp>
 
@@ -58,9 +61,26 @@ namespace meevax::inline kernel
       auto operator ++(int) -> iterator;
     };
 
-    std::unordered_map<std::string, object> datum_labels;
+    struct putback_streambuf : std::streambuf
+    {
+      std::deque<char> chars;
 
-    bool fold_case = false;
+      textual_input_port & port;
+
+      explicit putback_streambuf(textual_input_port &);
+
+      auto pbackfail(int_type) -> int_type override;
+
+      auto uflow() -> int_type override;
+
+      auto underflow() -> int_type override;
+    };
+
+    putback_streambuf streambuf { *this };
+
+    std::istream istream { &streambuf };
+
+    std::unordered_map<std::string, object> datum_labels;
 
     auto at_end_of_file() const -> bool;
 
@@ -78,43 +98,21 @@ namespace meevax::inline kernel
 
     auto peek() -> object;
 
-    auto peek_character() -> character;
+    auto read() -> object;
 
-    auto read(character = {}) -> object;
-
-    auto take_character() -> character;
-
-    template <typename F>
-    auto take_character_until(F satisfy, character c = {})
+    template <typename T>
+    auto read() -> object
     {
-      auto s = c.utf8();
-
-      while (get_ready() and not satisfy(c = take_character()))
-      {
-        s += c;
-      }
-
-      return s;
-    }
-
-    template <typename F>
-    auto take_character_while(F satisfy, character c = {})
-    {
-      auto s = c.utf8();
-
-      while (get_ready() and satisfy(peek_character()))
-      {
-        s += take_character();
-      }
-
-      return s;
+      auto datum = T();
+      istream >> datum;
+      return make<T>(std::move(datum));
     }
 
     virtual auto cons(object const&, object const&) -> object;
 
-    virtual auto istream() -> std::istream & = 0;
+    virtual auto source() -> std::istream & = 0;
 
-    virtual auto istream() const -> std::istream const& = 0;
+    virtual auto source() const -> std::istream const& = 0;
   };
 
   auto operator ==(textual_input_port::iterator const&,
@@ -123,7 +121,17 @@ namespace meevax::inline kernel
   auto operator !=(textual_input_port::iterator const&,
                    textual_input_port::iterator const&) -> bool;
 
-  constexpr auto is_special_character(character::int_type c)
+  auto peek_character_from(std::istream &, std::size_t = 0) -> character;
+
+  auto take_character_from(std::istream &) -> character;
+
+  auto take_token_from(std::istream &) -> std::string;
+
+  auto take_string_from(std::istream &) -> string;
+
+  auto case_folding_for(std::istream &) -> long &;
+
+  auto constexpr is_special_character(character::int_type c)
   {
     auto one_of = [c](auto... xs) constexpr
     {

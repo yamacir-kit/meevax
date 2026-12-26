@@ -26,6 +26,8 @@ namespace meevax::inline kernel
 
   auto operator ==(continuation const&, continuation const&) -> bool;
 
+  auto operator >>(std::istream &, continuation &) -> std::istream &;
+
   auto operator <<(std::ostream &, continuation const&) -> std::ostream &;
 } // namespace meevax::kernel
 

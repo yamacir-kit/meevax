@@ -41,7 +41,7 @@ namespace meevax::inline kernel
 
     explicit ratio(double);
 
-    explicit ratio(std::string const&, int = 10);
+    auto canonicalize() -> void;
 
     auto denominator() const -> large_integer;
 
