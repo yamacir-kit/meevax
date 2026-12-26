@@ -302,8 +302,6 @@ inline namespace kernel
   auto operator / (object const&, object const&) -> object;
   auto operator % (object const&, object const&) -> object;
 
-  auto make_real(std::string const&, int = 10) -> object;
-
   auto string_to_number(std::string const&, int = 10) -> object;
 
   inline auto inexact_equals = []<typename T, typename U>(T const& x, U const& y)

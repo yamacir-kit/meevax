@@ -358,71 +358,71 @@ namespace meevax::inline kernel
     return apply_to<real_numbers>(f, x, y);
   }
 
-  auto make_real(std::string const& token, int radix) -> object
+  auto string_to_number(std::string const& token, int radix) -> object
   {
-    std::unordered_map<std::string_view, double> static const constants
+    auto string_to_real = [&](auto const& token)
     {
-      // R7RS 7.1.1. Lexical structure
-      { "+inf.0", +std::numeric_limits<double>::infinity()  },
-      { "-inf.0", -std::numeric_limits<double>::infinity()  },
-      { "+nan.0", +std::numeric_limits<double>::quiet_NaN() },
-      { "-nan.0", -std::numeric_limits<double>::quiet_NaN() },
-    };
-
-    auto static const pattern = std::regex(R"([+-]?(?:\d+\.?|\d*\.\d+)(?:([DEFdef])[+-]?\d+)?)");
-
-    auto value = small_integer();
-
-    if (auto const [p, ec] = std::from_chars(token.data(), token.data() + token.size(), value, radix); p == token.data() + token.size() and ec != std::errc::invalid_argument)
-    {
-      if (ec == std::errc())
+      std::unordered_map<std::string_view, double> static const constants
       {
-        return make<small_integer>(value);
-      }
-      else
+        // R7RS 7.1.1. Lexical structure
+        { "+inf.0", +std::numeric_limits<double>::infinity()  },
+        { "-inf.0", -std::numeric_limits<double>::infinity()  },
+        { "+nan.0", +std::numeric_limits<double>::quiet_NaN() },
+        { "-nan.0", -std::numeric_limits<double>::quiet_NaN() },
+      };
+
+      auto static const pattern = std::regex(R"([+-]?(?:\d+\.?|\d*\.\d+)(?:([DEFdef])[+-]?\d+)?)");
+
+      auto value = small_integer();
+
+      if (auto const [p, ec] = std::from_chars(token.data(), token.data() + token.size(), value, radix); p == token.data() + token.size() and ec != std::errc::invalid_argument)
       {
-        auto z = make<large_integer>();
-        mpz_set_str(z.as<large_integer>().value, token.c_str(), radix);
-        return z;
-      }
-    }
-    else if (auto q = ratio(); mpq_set_str(q.value, token.c_str(), radix) == 0)
-    {
-      return make<ratio>(std::move(q));
-    }
-    else if (auto iter = constants.find(token); iter != constants.end())
-    {
-      return make<double>(iter->second);
-    }
-    else if (auto result = std::smatch(); std::regex_match(token, result, pattern))
-    {
-      if (result[1].matched)
-      {
-        switch (*result[1].first)
+        if (ec == std::errc())
         {
-        case 'D': case 'd':
-        case 'E': case 'e':
-        default:
-          return make<double>(std::stod(token));
+          return make<small_integer>(value);
+        }
+        else
+        {
+          auto z = make<large_integer>();
+          mpz_set_str(z.as<large_integer>().value, token.c_str(), radix);
+          return z;
+        }
+      }
+      else if (auto q = ratio(); mpq_set_str(q.value, token.c_str(), radix) == 0)
+      {
+        return make<ratio>(std::move(q));
+      }
+      else if (auto iter = constants.find(token); iter != constants.end())
+      {
+        return make<double>(iter->second);
+      }
+      else if (auto result = std::smatch(); std::regex_match(token, result, pattern))
+      {
+        if (result[1].matched)
+        {
+          switch (*result[1].first)
+          {
+          case 'D': case 'd':
+          case 'E': case 'e':
+          default:
+            return make<double>(std::stod(token));
 
-        case 'F': case 'f':
-          return make<float>(std::stof(token.substr().replace(result.position(1), 1, "e")));
+          case 'F': case 'f':
+            return make<float>(std::stof(token.substr().replace(result.position(1), 1, "e")));
+          }
+        }
+        else
+        {
+          return make<double>(std::stod(token));
         }
       }
       else
       {
-        return make<double>(std::stod(token));
+        return f;
       }
-    }
-    else
-    {
-      return f;
-    }
-  }
+    };
 
-  auto make_complex(std::string const& token, int radix) -> object
-  {
-    if (let const& x = make_real(token, radix); x != f)
+    if (let const& x = string_to_real(token); x != f)
     {
       return x;
     }
@@ -434,11 +434,11 @@ namespace meevax::inline kernel
 
       if (auto result = std::smatch(); std::regex_match(token, result, rectangular))
       {
-        if (let const& real = result[1].length() == 0 ? e0 : make_real(result.str(1), radix); real == f)
+        if (let const& real = result[1].length() == 0 ? e0 : string_to_real(result.str(1)); real == f)
         {
           return f;
         }
-        else if (let const& imag = make_real(result[2].length() == 1 ? result.str(2) + "1" : result.str(2), radix); imag == f)
+        else if (let const& imag = string_to_real(result[2].length() == 1 ? result.str(2) + "1" : result.str(2)); imag == f)
         {
           return f;
         }
@@ -449,11 +449,11 @@ namespace meevax::inline kernel
       }
       else if (std::regex_match(token, result, polar))
       {
-        if (let const& magnitude = make_real(result.str(1), radix); magnitude == f)
+        if (let const& magnitude = string_to_real(result.str(1)); magnitude == f)
         {
           return f;
         }
-        else if (let const& angle = make_real(result.str(2), radix); angle == f)
+        else if (let const& angle = string_to_real(result.str(2)); angle == f)
         {
           return f;
         }
@@ -467,11 +467,6 @@ namespace meevax::inline kernel
         return f;
       }
     }
-  }
-
-  auto string_to_number(std::string const& token, int radix) -> object
-  {
-    return make_complex(token, radix);
   }
 
 namespace number
