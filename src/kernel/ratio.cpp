@@ -24,42 +24,42 @@ namespace meevax::inline kernel
   }
 
   ratio::ratio(ratio const& other)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set(value, other.value);
     canonicalize();
   }
 
   ratio::ratio(ratio && other)
+    : ratio()
   {
-    mpq_init(value);
     mpq_swap(value, other.value);
     canonicalize();
   }
 
   ratio::ratio(widen_integer n)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set_si(value, n, 1);
   }
 
   ratio::ratio(large_integer const& z)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set_z(value, z.value);
   }
 
   ratio::ratio(large_integer const& n, large_integer const& d)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set_num(value, n.value);
     mpq_set_den(value, d.value);
     canonicalize();
   }
 
   ratio::ratio(double x)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set_d(value, x);
   }
 
