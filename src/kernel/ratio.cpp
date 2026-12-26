@@ -14,8 +14,6 @@
    limitations under the License.
 */
 
-#include <regex>
-
 #include <meevax/kernel/number.hpp>
 
 namespace meevax::inline kernel
@@ -26,61 +24,60 @@ namespace meevax::inline kernel
   }
 
   ratio::ratio(ratio const& other)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set(value, other.value);
-    mpq_canonicalize(value);
+    canonicalize();
   }
 
   ratio::ratio(ratio && other)
+    : ratio()
   {
-    mpq_init(value);
     mpq_swap(value, other.value);
-    mpq_canonicalize(value);
+    canonicalize();
   }
 
   ratio::ratio(widen_integer n)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set_si(value, n, 1);
   }
 
   ratio::ratio(large_integer const& z)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set_z(value, z.value);
   }
 
   ratio::ratio(large_integer const& n, large_integer const& d)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set_num(value, n.value);
     mpq_set_den(value, d.value);
-    mpq_canonicalize(value);
+    canonicalize();
   }
 
   ratio::ratio(double x)
+    : ratio()
   {
-    mpq_init(value);
     mpq_set_d(value, x);
-  }
-
-  ratio::ratio(std::string const& token, int radix)
-  {
-    if (mpq_init(value); mpq_set_str(value, token.c_str(), radix))
-    {
-      mpq_clear(value);
-      throw std::invalid_argument("not a ratio");
-    }
-    else
-    {
-      mpq_canonicalize(value);
-    }
   }
 
   ratio::~ratio()
   {
     mpq_clear(value);
+  }
+
+  auto ratio::canonicalize() -> void
+  {
+    if (mpz_sgn(mpq_denref(value)) == 0)
+    {
+      throw error(make<string>("zero denominator"), unit);
+    }
+    else
+    {
+      mpq_canonicalize(value);
+    }
   }
 
   auto ratio::denominator() const -> large_integer

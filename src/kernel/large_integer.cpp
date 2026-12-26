@@ -52,15 +52,6 @@ namespace meevax::inline kernel
     mpz_init_set(value, z);
   }
 
-  large_integer::large_integer(std::string const& s, int radix)
-  {
-    if (mpz_init_set_str(value, (s.at(0) == '+' ? s.substr(1) : s).c_str(), radix))
-    {
-      mpz_clear(value);
-      throw std::invalid_argument("not an exact-integer");
-    }
-  }
-
   auto large_integer::operator=(large_integer const& rhs) -> large_integer &
   {
     mpz_set(value, rhs.value);
@@ -71,18 +62,6 @@ namespace meevax::inline kernel
   {
     mpz_swap(value, other.value);
     return *this;
-  }
-
-  auto large_integer::operator=(std::string const& s) -> large_integer &
-  {
-    if (mpz_set_str(value, s.c_str(), 0))
-    {
-      throw std::invalid_argument(s);
-    }
-    else
-    {
-      return *this;
-    }
   }
 
   large_integer::operator bool() const

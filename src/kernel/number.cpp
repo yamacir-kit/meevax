@@ -15,6 +15,7 @@
 */
 
 #include <charconv>
+#include <meevax/kernel/boolean.hpp>
 #include <meevax/kernel/error.hpp>
 #include <meevax/kernel/ghost.hpp>
 #include <meevax/kernel/number.hpp>
@@ -357,58 +358,9 @@ namespace meevax::inline kernel
     return apply_to<real_numbers>(f, x, y);
   }
 
-  auto make_integer(std::string const& literal, int radix) -> object
+  auto string_to_number(std::string const& token, int radix) -> object
   {
-    auto value = widen_integer(0);
-
-    if (auto result = std::from_chars(literal.data(), literal.data() + literal.size(), value, radix); result.ec == std::errc())
-    {
-      if (result.ptr != literal.data() + literal.size())
-      {
-        throw std::invalid_argument("not an integer");
-      }
-      else if (std::numeric_limits<small_integer>::min() <= value and value <= std::numeric_limits<small_integer>::max())
-      {
-        return make<small_integer>(static_cast<small_integer>(value));
-      }
-      else
-      {
-        return make<large_integer>(literal, radix);
-      }
-    }
-    else
-    {
-      switch (result.ec)
-      {
-      case std::errc::result_out_of_range:
-        return make<large_integer>(literal, radix);
-
-      default:
-      case std::errc::invalid_argument:
-        throw std::invalid_argument("not an integer");
-      }
-    }
-  }
-
-  auto make_rational(std::string const& literal, int radix) -> object
-  {
-    try
-    {
-      return make_integer(literal, radix);
-    }
-    catch (std::invalid_argument const&)
-    {
-      return make<ratio>(literal, radix);
-    }
-  }
-
-  auto make_real(std::string const& literal, int radix) -> object
-  {
-    try
-    {
-      return make_rational(literal, radix);
-    }
-    catch (std::invalid_argument const&)
+    auto string_to_real = [&](auto const& token)
     {
       std::unordered_map<std::string_view, double> static const constants
       {
@@ -421,76 +373,99 @@ namespace meevax::inline kernel
 
       auto static const pattern = std::regex(R"([+-]?(?:\d+\.?|\d*\.\d+)(?:([DEFdef])[+-]?\d+)?)");
 
-      if (auto iter = constants.find(literal); iter != constants.end())
+      auto value = small_integer();
+
+      if (auto const [p, ec] = std::from_chars(token.data(), token.data() + token.size(), value, radix); p == token.data() + token.size() and ec != std::errc::invalid_argument)
+      {
+        if (ec == std::errc())
+        {
+          return make<small_integer>(value);
+        }
+        else
+        {
+          auto z = make<large_integer>();
+          mpz_set_str(z.as<large_integer>().value, token.c_str(), radix);
+          return z;
+        }
+      }
+      else if (auto q = ratio(); mpq_set_str(q.value, token.c_str(), radix) == 0)
+      {
+        return make<ratio>(std::move(q));
+      }
+      else if (auto iter = constants.find(token); iter != constants.end())
       {
         return make<double>(iter->second);
       }
-      else if (auto result = std::smatch(); std::regex_match(literal, result, pattern))
+      else if (auto result = std::smatch(); std::regex_match(token, result, pattern))
       {
-        /*
-           R7RS 6.2.5. Syntax of numerical constants
-
-           In systems with inexact numbers of varying precisions it can be
-           useful to specify the precision of a constant. For this purpose,
-           implementations may accept numerical constants written with an
-           exponent marker that indicates the desired precision of the inexact
-           representation. If so, the letter s, f, d, or l, meaning short,
-           single, double, or long precision, respectively, can be used in
-           place of e. The default precision has at least as much precision as
-           double, but implementations may allow this default to be set by the
-           user.
-        */
-        assert(result.ready());
-        assert(result.size() == 2);
-
         if (result[1].matched)
         {
-          assert(result[1].length() == 1);
-
           switch (*result[1].first)
           {
           case 'D': case 'd':
           case 'E': case 'e':
           default:
-            return make<double>(std::stod(literal));
+            return make<double>(std::stod(token));
 
           case 'F': case 'f':
-            return make<float>(std::stof(literal.substr().replace(result.position(1), 1, "e")));
+            return make<float>(std::stof(token.substr().replace(result.position(1), 1, "e")));
           }
         }
         else
         {
-          return make<double>(std::stod(literal));
+          return make<double>(std::stod(token));
         }
       }
       else
       {
-        throw std::invalid_argument("not a real number");
+        return f;
       }
-    }
-  }
+    };
 
-  auto make_complex(std::string const& literal, int radix) -> object
-  {
-    try
+    if (let const& x = string_to_real(token); x != f)
     {
-      return make_real(literal, radix);
+      return x;
     }
-    catch (std::invalid_argument const&)
+    else
     {
-      return make<complex>(literal, radix);
-    }
-  }
+      auto static const rectangular = std::regex(R"(([+-]?.*)([+-].*)i)");
 
-  auto make_number(std::string const& literal, int radix) -> object
-  {
-    try
-    {
-      return make_complex(literal, radix);
-    }
-    catch (std::invalid_argument const&)
-    {
-      throw std::invalid_argument("not a number");
+      auto static const polar = std::regex(R"(([+-]?.*)@([+-]?.*))");
+
+      if (auto result = std::smatch(); std::regex_match(token, result, rectangular))
+      {
+        if (let const& real = result[1].length() == 0 ? e0 : string_to_real(result.str(1)); real == f)
+        {
+          return f;
+        }
+        else if (let const& imag = string_to_real(result[2].length() == 1 ? result.str(2) + "1" : result.str(2)); imag == f)
+        {
+          return f;
+        }
+        else
+        {
+          return make<complex>(real, imag);
+        }
+      }
+      else if (std::regex_match(token, result, polar))
+      {
+        if (let const& magnitude = string_to_real(result.str(1)); magnitude == f)
+        {
+          return f;
+        }
+        else if (let const& angle = string_to_real(result.str(2)); angle == f)
+        {
+          return f;
+        }
+        else
+        {
+          return make<complex>(magnitude * number::cos(angle), magnitude * number::sin(angle));
+        }
+      }
+      else
+      {
+        return f;
+      }
     }
   }
 

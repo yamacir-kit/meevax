@@ -231,6 +231,34 @@ namespace meevax::inline kernel
 
   auto textual_input_port::read() -> object
   {
+    auto read_number = [this](int radix) -> object
+    {
+      take_character_from(istream); // #
+      take_character_from(istream); // b, d, o, x
+
+      auto const token = [&]()
+      {
+        switch (peek_character_from(istream))
+        {
+        case '#':
+          take_character_from(istream);
+          return read().external_representation();
+
+        default:
+          return take_token_from(istream);
+        }
+      }();
+
+      if (let const& x = string_to_number(token, radix); x != f)
+      {
+        return x;
+      }
+      else
+      {
+        throw read_error(make<string>("invalid numeric literal"), list(make<string>(token), make<small_integer>(radix)));
+      }
+    };
+
     auto take_digits = [this]()
     {
       auto digits = std::string();
@@ -355,32 +383,10 @@ namespace meevax::inline kernel
           }
 
         case 'b':
-          take_character_from(istream); // #
-          take_character_from(istream); // b
-
-          switch (peek_character_from(istream))
-          {
-          case '#':
-            take_character_from(istream);
-            return make_number(read().external_representation(), 2);
-
-          default:
-            return make_number(take_token_from(istream), 2);
-          }
+          return read_number(2);
 
         case 'd':
-          take_character_from(istream); // #
-          take_character_from(istream); // d
-
-          switch (peek_character_from(istream))
-          {
-          case '#':
-            take_character_from(istream);
-            return make_number(read().external_representation(), 10);
-
-          default:
-            return make_number(take_token_from(istream), 10);
-          }
+          return read_number(10);
 
         case 'e':
           take_character_from(istream); // #
@@ -417,18 +423,7 @@ namespace meevax::inline kernel
           return read<continuation>();
 
         case 'o':
-          take_character_from(istream); // #
-          take_character_from(istream); // o
-
-          switch (peek_character_from(istream))
-          {
-          case '#':
-            take_character_from(istream);
-            return make_number(read().external_representation(), 8);
-
-          default:
-            return make_number(take_token_from(istream), 8);
-          }
+          return read_number(8);
 
         case 's':
           take_character_from(istream); // #
@@ -482,18 +477,7 @@ namespace meevax::inline kernel
           }
 
         case 'x':
-          take_character_from(istream); // #
-          take_character_from(istream); // x
-
-          switch (peek_character_from(istream))
-          {
-          case '#':
-            take_character_from(istream);
-            return make_number(read().external_representation(), 16);
-
-          default:
-            return make_number(take_token_from(istream), 16);
-          }
+          return read_number(16);
 
         case '(':
           take_character_from(istream); // #
@@ -623,11 +607,11 @@ namespace meevax::inline kernel
         {
           throw std::integral_constant<char, '.'>();
         }
-        else try
+        else if (let const& x = string_to_number(token, 10); x != f)
         {
-          return make_number(token, 10);
+          return x;
         }
-        catch (std::invalid_argument const&)
+        else
         {
           return make_symbol(token);
         }
